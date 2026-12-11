@@ -35,7 +35,9 @@ const URL_ = 'https://studio.youtube.com/channel/UCtest/analytics/hub_overview';
 const page = await context.newPage();
 const problems = [];
 page.on('pageerror', (e) => problems.push(e.message));
-page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
+// Chromium logs this one when an uploaded video's color range settles. The saved MP4 is fine.
+const harmless = /the codec description is not supposed to change/;
+page.on('console', (m) => m.type() === 'error' && !harmless.test(m.text()) && problems.push(m.text()));
 
 // Record what gets written on the card. This has to run before the editor loads,
 // because the editor locks the drawing functions.
@@ -84,19 +86,21 @@ async function words(frame) {
 // 1. The menu opens the right period, and every time button shows its own numbers.
 await pressFlex(0);
 let frame = await card();
-assert.ok((await words(frame)).includes('Daily subs | +2,323 subs'), 'menu should open Daily');
+assert.ok((await words(frame)).includes('Daily subscribers | +2,323 subs'), 'menu should open Daily');
 await page.screenshot({ path: join(out, 'daily.png') });
 const expected = {
-  Daily: ['Daily subs', '+2,323 subs', '+773,313', '+$1.50', '36,001'],
-  '48h': ['Subs last 2 days', '+4,754 subs', 'Views (48h)', '+1,461,268', '+$3.75'],
-  '28 days': ['Subs last 28 days', '+34K subs', '+19.7M', '+$12.34'],
-  Monthly: ['Subs this month', '+19K subs', '+7.9M', '+$12.34'],
-  Lifetime: ['Lifetime subs', '+36,001 subs', '+24.1M', '+$1.2K']
+  Daily: ['Daily subscribers', '+2,323 subs', '+773,313', '+$1.50'],
+  '48h': ['Subscribers last 2 days', '+4,754 subs', 'Views (48h)', '+1,461,268', '+$3.75'],
+  '28 days': ['Subscribers last 28 days', '+34K subs', '+19.7M', '+$12.34'],
+  Monthly: ['Subscribers this month', '+19K subs', '+7.9M', '+$12.34'],
+  Lifetime: ['Lifetime subscribers', '+36,001 subs', '+24.1M', '+$1.2K']
 };
 for (const [label, wants] of Object.entries(expected)) {
   await press(frame, '#periods', label);
   const seen = await words(frame);
   for (const want of wants) assert.ok(seen.includes(want), `${label}: missing ${want} in ${seen}`);
+  // The all-time total belongs on the Lifetime card only.
+  assert.equal(seen.includes('36,001'), label === 'Lifetime', `${label}: wrong subscriber total in ${seen}`);
   assert.ok(!seen.includes('999,999'), `${label}: edited numbers got through`);
   console.log('ok', label, '->', seen);
 }
@@ -177,6 +181,34 @@ const lit = await frame.evaluate(() => {
   return Math.max(...c.getContext('2d').getImageData(0, 0, c.width, c.height).data.filter((_, i) => i % 4 === 0));
 });
 assert.ok(lit > 100, 'video thumbnail is black');
+// tone.webm is a 3 second beep: it has to be in the download, unless sound is off.
+await frame.locator('#file').setInputFiles(join(here, 'tone.webm'));
+await frame.locator('#status', { hasText: /^$/ }).waitFor({ state: 'attached' });
+await page.waitForTimeout(800);
+await page.screenshot({ path: join(out, 'sound.png') });
+const listener = await context.newPage();
+for (const [label, loud] of [['Sound on', true], ['Sound off', false], ['Sound on', true]]) {
+  if (await frame.locator('#sound').textContent() !== label) await frame.locator('#sound').click();
+  assert.equal(await frame.locator('#sound').textContent(), label);
+  const saved = page.waitForEvent('download', { timeout: 30000 });
+  await frame.locator('#download').click();
+  const target = join(out, loud ? 'sound-on.mp4' : 'sound-off.mp4');
+  await (await saved).saveAs(target);
+  const heard = await listener.evaluate(async (data) => {
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    try {
+      const buffer = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes.buffer);
+      const samples = buffer.getChannelData(0);
+      let active = 0;
+      for (const v of samples) if (Math.abs(v) > 0.02) active++;
+      return { seconds: buffer.duration, share: active / samples.length };
+    } catch { return null; }
+  }, readFileSync(target).toString('base64'));
+  if (loud) assert.ok(heard && heard.seconds > 2.5 && heard.share > 0.7, `no sound in the video: ${JSON.stringify(heard)}`);
+  else assert.equal(heard, null, 'sound off still saved sound');
+  console.log('ok', label, JSON.stringify(heard));
+}
+await listener.close();
 await frame.locator('#tab-image').click();
 await frame.locator('#file').setInputFiles(join(extension, 'icons/128.png'));
 await frame.locator('.thumb[aria-label="Your upload"][aria-pressed=true]').waitFor();

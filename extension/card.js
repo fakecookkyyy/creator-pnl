@@ -48,7 +48,6 @@
     }
     return Object.freeze({
       periods: Object.freeze(periods),
-      totalSubs: text(raw.totalSubs, 20),
       name: text(raw.channel?.name, 100),
       avatar: text(raw.channel?.avatar, 500),
       readAt: Number(raw.readAt) || Date.now(),
@@ -60,7 +59,7 @@
 
   // ---- Saved choices (never the numbers) ---------------------------------
 
-  const settings = { mode: 'image', image: 'shatter', video: 'shatter', color: '', dim: 35, hero: 'subs', quality: '1',
+  const settings = { mode: 'image', image: 'shatter', video: 'shatter', color: '', dim: 35, hero: 'subs', quality: '1', sound: true,
     show: { subs: true, views: true, revenue: true, name: true, avatar: true } };
   try {
     const saved = JSON.parse(localStorage.getItem('settings')) || {};
@@ -166,8 +165,8 @@
   const twoDays = (key) => period === '48h' && key !== 'views';
 
   function title(key) {
-    const unit = UNITS[key];
-    const Unit = unit[0].toUpperCase() + unit.slice(1);
+    const Unit = STATS[key];
+    const unit = Unit.toLowerCase();
     return {
       daily: `Daily ${unit}`,
       '48h': twoDays(key) ? `${Unit} last 2 days` : `${Unit} last 48h`,
@@ -227,7 +226,6 @@
       const note = twoDays(key) ? ' (2 days)' : period === '48h' ? ' (48h)' : '';
       return [STATS[key] + note, plus(now()[key]), isLoss(now()[key]) ? LOSS : accent];
     });
-    if (settings.show.subs && period !== 'lifetime') rows.push(['Total subscribers', stats.totalSubs, '#fff']);
     rows.forEach(([name, value, fill], i) => {
       const y = 520 + i * 70;
       text(name, left + 30, y, 46);
@@ -250,11 +248,30 @@
 
   // ---- Playback ----------------------------------------------------------
 
+  const ownVideo = () => settings.mode === 'video' && choice() === 'upload';
+
+  // Browsers refuse sound until you click something, so start silent if needed.
+  // The first click or key press then turns the sound on.
+  async function playVideo(video) {
+    video.muted = !settings.sound;
+    try {
+      await video.play();
+    } catch (error) {
+      if (error.name !== 'NotAllowedError') return;
+      video.muted = true;
+      video.play().catch(() => {});
+    }
+  }
+  for (const type of ['click', 'keydown']) {
+    document.addEventListener(type, () => { if (ownVideo() && !recording) playVideo(uploads.video); }, { once: true });
+  }
+
+  let recording = false;
   let frame = 0;
   function play() {
     cancelAnimationFrame(frame);
     if (uploads.video) {
-      if (settings.mode === 'video' && choice() === 'upload') uploads.video.play().catch(() => {});
+      if (ownVideo()) playVideo(uploads.video);
       else uploads.video.pause();
     }
     if (settings.mode === 'image') return draw();
@@ -290,6 +307,9 @@
     press($('tab-image'), mode === 'image');
     press($('tab-video'), mode === 'video');
     $('upload-label').textContent = mode === 'image' ? 'Upload image' : 'Upload video';
+    $('sound').hidden = !ownVideo();
+    $('sound').textContent = settings.sound ? 'Sound on' : 'Sound off';
+    press($('sound'), settings.sound);
     $('file').accept = TYPES[mode].join(',');
     $('copy').textContent = mode === 'image' ? 'Copy' : 'Copy frame';
 
@@ -321,7 +341,7 @@
     $('stats').replaceChildren();
     const toggles = { ...STATS, name: 'Channel name', avatar: 'Profile pic' };
     for (const [key, label] of Object.entries(toggles)) {
-      const missing = Object.hasOwn(STATS, key) && !now()[key] && !(key === 'subs' && stats.totalSubs);
+      const missing = Object.hasOwn(STATS, key) && !now()[key];
       const node = button(label, settings.show[key] && !missing,
         () => update(() => { settings.show[key] = !settings.show[key]; }), $('stats'));
       node.disabled = missing;
@@ -342,6 +362,7 @@
 
   $('tab-image').addEventListener('click', () => update(() => { settings.mode = 'image'; }));
   $('tab-video').addEventListener('click', () => update(() => { settings.mode = 'video'; }));
+  $('sound').addEventListener('click', () => update(() => { settings.sound = !settings.sound; }));
   $('quality').addEventListener('change', (e) => update(() => { settings.quality = e.target.value; }));
   $('dim').addEventListener('input', (e) => {
     settings.dim = Number(e.target.value);
@@ -391,32 +412,72 @@
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
   }
 
+  // The sound of your own video, sent to both the speakers and the recording.
+  // A video can only be connected once, so keep the connection.
+  let audio = null;
+  const connected = new WeakMap();
+  async function soundTrack(video) {
+    audio ||= new AudioContext();
+    await audio.resume();
+    if (!connected.has(video)) {
+      const source = audio.createMediaElementSource(video);
+      const output = audio.createMediaStreamDestination();
+      source.connect(audio.destination);
+      source.connect(output);
+      connected.set(video, output.stream.getAudioTracks()[0]);
+    }
+    return connected.get(video).clone();
+  }
+
   async function recordVideo() {
-    const type = ['video/mp4;codecs=avc1.640028', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm']
+    const own = choice() === 'upload' ? uploads.video : null;
+    const withSound = Boolean(own && settings.sound);
+    const type = (withSound
+      ? ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.640028,opus', 'video/mp4',
+        'video/webm;codecs=vp9,opus', 'video/webm']
+      : ['video/mp4;codecs=avc1.640028', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'])
       .find((candidate) => MediaRecorder.isTypeSupported(candidate));
     if (!type) throw new Error('This browser cannot save video.');
-    const own = choice() === 'upload' ? uploads.video : null;
     const seconds = own && Number.isFinite(own.duration) ? Math.min(own.duration, MAX_SECONDS) : LOOP_SECONDS;
-    if (own) own.currentTime = 0;
 
     const stream = canvas.captureStream(30);
-    const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 10_000_000 });
-    const parts = [];
-    recorder.ondataavailable = (event) => parts.push(event.data);
-    const finished = new Promise((resolve, reject) => {
-      recorder.onstop = resolve;
-      recorder.onerror = () => reject(new Error('Recording failed. Try again.'));
-    });
-    recorder.start();
-    for (let left = Math.ceil(seconds); left > 0; left--) {
-      status(`Recording… ${left}s`);
-      await new Promise((done) => setTimeout(done, seconds * 1000 / Math.ceil(seconds)));
+    recording = true;
+    try {
+      if (own) {
+        if (withSound) stream.addTrack(await soundTrack(own));
+        // Start from the first frame, and stop at the end instead of looping.
+        own.pause();
+        own.loop = false;
+        await new Promise((done) => {
+          own.addEventListener('seeked', done, { once: true });
+          own.currentTime = 0;
+        });
+      }
+      const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 10_000_000, audioBitsPerSecond: 192_000 });
+      const parts = [];
+      recorder.ondataavailable = (event) => parts.push(event.data);
+      const finished = new Promise((resolve, reject) => {
+        recorder.onstop = resolve;
+        recorder.onerror = () => reject(new Error('Recording failed. Try again.'));
+      });
+      recorder.start();
+      if (own) {
+        own.muted = !withSound;
+        await own.play();
+      }
+      for (let left = Math.ceil(seconds); left > 0; left--) {
+        status(`Recording… ${left}s`);
+        await new Promise((done) => setTimeout(done, seconds * 1000 / Math.ceil(seconds)));
+      }
+      recorder.stop();
+      await finished;
+      const mime = type.split(';')[0];
+      saveFile(new Blob(parts, { type: mime }), mime.split('/')[1]);
+    } finally {
+      recording = false;
+      if (own) own.loop = true;
+      stream.getTracks().forEach((track) => track.stop());
     }
-    recorder.stop();
-    await finished;
-    stream.getTracks().forEach((track) => track.stop());
-    const mime = type.split(';')[0];
-    saveFile(new Blob(parts, { type: mime }), mime.split('/')[1]);
   }
 
   async function withSize(work) {

@@ -168,7 +168,7 @@
       stats = Object.freeze({ ...read, period });
       const frame = el('iframe');
       frame.title = 'Creator PnL editor';
-      frame.allow = 'clipboard-write';
+      frame.allow = 'clipboard-write; autoplay';
       frame.src = chrome.runtime.getURL('card.html');
       back.replaceChildren(frame);
     } catch (error) {
