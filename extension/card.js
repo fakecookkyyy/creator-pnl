@@ -72,7 +72,7 @@
   // ---- Saved choices (never the numbers) ---------------------------------
 
   const settings = { ui: 'trader', mode: 'image', image: 'shatter', video: 'shatter', color: '', dim: 35, hero: 'subs', quality: '1', sound: true,
-    format: 'png', shape: '3:2', side: 'left', text: '', loss: '', boxText: '', bold: false, shadow: false, box: true,
+    format: 'png', shape: '3:2', side: 'left', text: '', loss: '', boxText: '', bold: false, shadow: false, box: true, count: true,
     imageX: 0.5, imageY: 0.5, videoX: 0.5, videoY: 0.5,
     show: { subs: true, views: true, revenue: true, name: true, avatar: true } };
   try {
@@ -215,11 +215,38 @@
     }[period];
   }
 
-  function text(value, x, y, size, weight = 500, fill = color('text'), align = 'left', maxWidth = Infinity) {
+  // ---- Counting up -------------------------------------------------------
+
+  // The big number runs from 0 to the real one when you pick it, and at the start of a
+  // saved video. A saved or copied image always has the real number.
+  const COUNT_SECONDS = 1.5;
+  let counted = COUNT_SECONDS;
+  let counting = '';
+  const isCounting = () => settings.count && counted < COUNT_SECONDS;
+
+  // Part of a number, written the way YouTube wrote it: "$455.66" -> "$12.08", "4.7M" -> "83K".
+  function countTo(value, seconds) {
+    const match = /^([^\d]*)(\d[\d,]*)(\.\d+)?([KMB]?)$/.exec(value);
+    if (!match || seconds >= COUNT_SECONDS) return value;
+    const [, before, whole, decimals = '', size] = match;
+    const t = seconds / COUNT_SECONDS;
+    const part = t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2;
+    const number = Number(whole.replace(/,/g, '') + decimals) * { '': 1, K: 1e3, M: 1e6, B: 1e9 }[size] * part;
+    if (!size) {
+      const digits = Math.max(0, decimals.length - 1);
+      return before + number.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    }
+    const [unit, by] = [['B', 1e9], ['M', 1e6], ['K', 1e3], ['', 1]].find(([, from]) => number >= from) || ['', 1];
+    const short = number / by;
+    return before + (unit && short < 100 ? short.toFixed(1) : Math.floor(short)) + unit;
+  }
+
+  // `fit` is the text whose width decides the size, so a running number does not change size.
+  function text(value, x, y, size, weight = 500, fill = color('text'), align = 'left', maxWidth = Infinity, fit = value) {
     if (settings.bold) weight = Math.min(800, weight + 200);
     let px = size;
     do ctx.font = `${weight} ${px}px ${FONT}`;
-    while (ctx.measureText(value).width > maxWidth && (px -= 2) > 20);
+    while (ctx.measureText(fit).width > maxWidth && (px -= 2) > 20);
     ctx.fillStyle = fill;
     ctx.textAlign = align;
     ctx.textBaseline = 'middle';
@@ -274,8 +301,10 @@
         ctx.fillRect(left, 296, boxWidth, 132);
       }
       const unit = main === 'revenue' ? '' : ` ${UNITS[main]}`;
-      text(plus(value) + unit, settings.box ? left + 30 : left, 365, settings.box ? 92 : 108, 700,
-        settings.box ? color('boxText') : tone, 'left', settings.box ? boxWidth - 60 : boxWidth);
+      const full = plus(value) + unit;
+      const shown = settings.count ? countTo(plus(value), counted) + unit : full;
+      text(shown, settings.box ? left + 30 : left, 365, settings.box ? 92 : 108, 700,
+        settings.box ? color('boxText') : tone, 'left', settings.box ? boxWidth - 60 : boxWidth, full);
     }
 
     const rows = visible().filter((key) => key !== main).map((key) => {
@@ -373,17 +402,22 @@
   }
 
   let recording = false;
+  let holding = false; // Keeps the number at 0 until the recording really starts.
   let frame = 0;
   let animation = 0;
   function play() {
     cancelAnimationFrame(frame);
     playAll();
-    if (settings.mode === 'image') return draw();
+    const still = () => settings.mode === 'image' && !isCounting();
+    if (still()) return draw();
     let last = performance.now();
     const tick = (now) => {
-      if (!paused || recording) animation += Math.max(0, now - last) / 1000;
+      const passed = Math.max(0, now - last) / 1000;
+      if (!paused || recording) animation += passed;
+      if (!holding) counted += passed;
       last = now;
       draw(animation);
+      if (still()) return;
       if (track()) showTime();
       frame = requestAnimationFrame(tick);
     };
@@ -431,6 +465,9 @@
       save();
       status();
     }
+    const picked = [hero(), period, kind, settings.count].join();
+    if (picked !== counting) counted = 0;
+    counting = picked;
     const { mode } = settings;
     press($('tab-image'), mode === 'image');
     press($('tab-video'), mode === 'video');
@@ -499,7 +536,7 @@
 
     $('colors').replaceChildren();
     for (const key of Object.keys(DEFAULTS)) $(`pick-${key}`).value = color(key);
-    for (const key of ['bold', 'shadow', 'box']) press($(key), settings[key]);
+    for (const key of ['bold', 'shadow', 'box', 'count']) press($(key), settings[key]);
     for (const [id, key] of [['shapes', 'shape'], ['sides', 'side'], ['looks', 'ui']]) {
       for (const node of $(id).children) press(node, node.value === settings[key]);
     }
@@ -624,7 +661,7 @@
     });
     $(`reset-${key}`).addEventListener('click', () => update(() => { settings[key] = ''; }));
   }
-  for (const key of ['bold', 'shadow', 'box']) {
+  for (const key of ['bold', 'shadow', 'box', 'count']) {
     $(key).addEventListener('click', () => update(() => { settings[key] = !settings[key]; }));
   }
   for (const [id, key] of [['shapes', 'shape'], ['sides', 'side']]) {
@@ -779,11 +816,15 @@
         recorder.onstop = resolve;
         recorder.onerror = () => reject(new Error('Recording failed. Try again.'));
       });
+      counted = 0;
+      holding = true;
+      draw(animation);
       recorder.start();
       for (const media of playing) {
         media.muted = !(withSound && media === heard);
         await media.play();
       }
+      holding = false;
       for (let left = Math.ceil(seconds); left > 0; left--) {
         status(`Recording… ${left}s`);
         await new Promise((done) => setTimeout(done, seconds * 1000 / Math.ceil(seconds)));
@@ -794,6 +835,7 @@
       saveFile(new Blob(parts, { type: mime }), mime.split('/')[1]);
     } finally {
       recording = false;
+      holding = false;
       if (own) own.loop = true;
       stream.getTracks().forEach((track) => track.stop());
     }
@@ -805,6 +847,7 @@
     const scale = SIZES[settings.quality] ? Number(settings.quality) : 1;
     try {
       resize(scale);
+      counted = COUNT_SECONDS;
       draw(animation);
       await work();
     } catch (error) {
@@ -834,7 +877,21 @@
   // ---- Window ------------------------------------------------------------
 
   $('close').addEventListener('click', () => send({ type: 'close' }));
-  $('refresh').addEventListener('click', () => send({ type: 'refresh', period }));
+  $('refresh').addEventListener('click', async () => {
+    $('refresh').disabled = true;
+    const show = async () => {
+      const done = await send({ type: 'progress' });
+      if (!$('refresh').disabled) return;
+      clearTimeout(clear);
+      $('status').textContent = `Reading your stats… ${done}%`;
+    };
+    const timer = setInterval(show, 300);
+    // When it works, a new card with the new numbers takes the place of this one.
+    const answer = await send({ type: 'refresh', period }).catch(() => null);
+    clearInterval(timer);
+    $('refresh').disabled = false;
+    status(answer?.error || '');
+  });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') send({ type: 'close' });
     const inspect = event.key === 'F12' ||
@@ -851,4 +908,8 @@
   document.querySelector('.window').hidden = false;
   update();
   $('close').focus();
+  // Count once you can see it.
+  await send({ type: 'ready' });
+  counted = 0;
+  play();
 })();

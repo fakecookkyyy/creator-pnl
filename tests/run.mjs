@@ -23,8 +23,16 @@ process.on('uncaughtException', async (error) => {
   process.exit(1);
 });
 const outside = [];
+let trouble = '';
 await context.route(/^https?:/, (route) => {
   const { host } = new URL(route.request().url());
+  // YouTube sometimes leaves a page empty, or reloads it halfway.
+  if (trouble && /\/explore/.test(route.request().url())) {
+    const body = trouble === 'empty' ? '<!doctype html><html lang="en"><body></body></html>'
+      : `${mock}<script>setTimeout(() => location.reload(), 1200)</script>`;
+    trouble = '';
+    return route.fulfill({ contentType: 'text/html', body });
+  }
   if (host === 'studio.youtube.com') return route.fulfill({ contentType: 'text/html', body: mock });
   if (host === 'yt3.ggpht.com') return route.fulfill({ contentType: 'image/png', body: png, headers: { 'access-control-allow-origin': '*' } });
   outside.push(host);
@@ -84,6 +92,7 @@ async function card() {
 
 const press = (frame, group, label) => frame.locator(`${group} button`, { hasText: label }).click();
 async function words(frame) {
+  await page.waitForTimeout(1700); // The big number has finished counting.
   await frame.evaluate(() => { window.seen.length = 0; });
   await frame.locator('#tab-image').click();
   return frame.evaluate(() => window.seen.join(' | '));
@@ -141,6 +150,36 @@ await press(frame, '#periods', 'Monthly');
 await press(frame, '#hero', 'Revenue');
 assert.ok((await words(frame)).includes('Revenue this month | +$12.34'));
 await page.screenshot({ path: join(out, 'revenue.png') });
+
+// Picking one counts it up from 0 and ends on the real number.
+const counted = async (change) => {
+  await frame.evaluate(() => { window.seen.length = 0; });
+  await change();
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: join(out, 'counting.png') });
+  await page.waitForTimeout(1300);
+  const all = await frame.evaluate(() => window.seen.filter((t) => /^\+.* views$/.test(t)));
+  return all.map((t) => [t, Number(t.replace(/[^\d.]/g, '')) * (/M/.test(t) ? 1e6 : /K/.test(t) ? 1e3 : 1)]);
+};
+for (const [label, want] of [['Daily', '+773,313 views'], ['28 days', '+19.7M views']]) {
+  await press(frame, '#hero', 'Subs');
+  await press(frame, '#periods', label);
+  const steps = await counted(() => press(frame, '#hero', 'Views'));
+  assert.ok(steps.length > 15, `${label}: only ${steps.length} steps`);
+  assert.ok(steps[0][1] < 1000, `${label}: started at ${steps[0][0]}`);
+  assert.ok(steps.every(([, n], i) => !i || n >= steps[i - 1][1]), `${label}: went down`);
+  assert.equal(steps.at(-1)[0], want);
+  console.log('ok counts up', steps.filter((_, i) => i % Math.ceil(steps.length / 8) === 0).map(([t]) => t).join(' > '), '>', want);
+}
+// The switch turns it off.
+await frame.locator('#customize-toggle').click();
+await frame.locator('#count').click();
+await press(frame, '#hero', 'Subs');
+assert.deepEqual([...new Set((await counted(() => press(frame, '#hero', 'Views'))).map(([t]) => t))], ['+19.7M views']);
+await frame.locator('#count').click();
+await frame.locator('#customize-close').click();
+await press(frame, '#periods', 'Monthly');
+await press(frame, '#hero', 'Revenue');
 console.log('ok big number switches');
 
 // Every built-in background opens.
@@ -443,6 +482,29 @@ for (const [channel, path, anchor, subs28] of [
   }
   console.log('ok works on', channel);
 }
+
+// A page that stays empty, or reloads halfway, is opened again.
+for (const kind of ['empty', 'reload']) {
+  trouble = kind;
+  await pressFlex(4);
+  await page.waitForTimeout(3000);
+  await page.screenshot({ path: join(out, `waiting-${kind}.png`) });
+  frame = await card();
+  assert.equal(trouble, '');
+  assert.ok((await words(frame)).includes('24.1M'));
+  console.log('ok recovers from a page that is', kind);
+}
+
+// Reading again keeps the card open until the new one is there.
+await frame.locator('#refresh').click();
+await frame.locator('#status', { hasText: /Reading your stats… \d+%/ }).waitFor();
+await page.screenshot({ path: join(out, 'refresh.png') });
+const cards = () => page.frames().filter((f) => f.url().startsWith('chrome-extension:'));
+for (let i = 0; i < 120 && cards()[0] === frame; i++) await page.waitForTimeout(500);
+await page.waitForTimeout(1500);
+assert.equal(cards().length, 1);
+assert.notEqual(cards()[0], frame, 'refresh did not bring new numbers');
+console.log('ok refresh');
 
 // 7. Editing the numbers while they are being read gets refused.
 await pressFlex(2);

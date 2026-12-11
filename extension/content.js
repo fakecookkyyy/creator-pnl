@@ -12,10 +12,12 @@
   let stats = null;
   let last = null;
   let reading = null;
+  let pending = null; // The period you picked, until its card is open.
   let failures = 0;
   // Two pages to open, five periods in the report and three on Overview.
   const STEPS = 10;
-  let showProgress = () => {};
+  // How long a hidden page gets to show its first numbers, for each try.
+  const PATIENCE = [15000, 20000, 30000];
   let nextTry = Date.now() + 1000; // Let your own page load first.
 
   const el = (tag, className, text) => {
@@ -46,12 +48,19 @@
       button:focus-visible { outline: 2px solid #3ea6ff; outline-offset: 2px; }
       .flex { height: 32px; padding: 0 14px; border-radius: 8px; background: #f03; color: #fff; }
       .flex:hover { background: #d9002b; }
-      .menu { position: fixed; z-index: 2100; min-width: 150px; padding: 8px 0; border-radius: 12px;
+      .menu { position: fixed; z-index: 2100; width: 196px; padding: 8px 0; border-radius: 12px;
         background: #282828; box-shadow: 0 4px 32px rgba(0,0,0,.4); }
       .menu[hidden] { display: none; }
-      .menu button { display: block; width: 100%; padding: 10px 16px; text-align: left;
+      .menu button { display: flex; align-items: center; width: 100%; padding: 10px 16px; text-align: left;
         background: none; color: #f1f1f1; }
       .menu button:hover, .menu button:focus-visible { background: #3f3f3f; }
+      .wait { display: flex; align-items: center; gap: 7px; margin-left: auto;
+        font-size: 12px; font-variant-numeric: tabular-nums; }
+      .bolt { position: relative; width: 13px; height: 18px; background: #5c5d66;
+        clip-path: polygon(66.7% 0, 0 56%, 36.1% 56%, 83.3% 38%, 56.9% 38%, 66.7% 0, 100% 40%, 33.3% 100%, 45.8% 62%, 100% 40%); }
+      .fill { position: absolute; inset: auto 0 0; height: 0; background: #fff; transition: height .25s ease-out; }
+      .error { margin: 4px 0 0; padding: 10px 16px 6px; border-top: 1px solid #3f3f3f; color: #ffb4b4;
+        font: 400 12px/17px Roboto, Arial, sans-serif; }
     `);
     const button = el('button', 'flex', 'Flex');
     if (floating) host.className = 'floating';
@@ -61,30 +70,66 @@
     menu.setAttribute('role', 'menu');
     menu.hidden = true;
 
+    // The logo fills up next to the period you picked, only when something has really been read.
+    const wait = el('div', 'wait');
+    const bolt = el('div', 'bolt');
+    const fill = el('div', 'fill');
+    const percent = el('span');
+    bolt.setAttribute('role', 'progressbar');
+    bolt.setAttribute('aria-label', 'Reading your stats');
+    bolt.append(fill);
+    wait.append(bolt, percent);
+    const failed = el('p', 'error');
+    failed.setAttribute('role', 'alert');
+
     let at = { left: 0, top: 0 };
+    const place = () => {
+      at = button.getBoundingClientRect();
+      menu.style.left = `${Math.max(8, Math.min(at.left, innerWidth - 204))}px`;
+      menu.style.top = `${at.bottom + 8}px`;
+    };
     const toggle = (open) => {
       menu.hidden = !open;
       button.setAttribute('aria-expanded', String(open));
-      if (!open) return;
-      const box = button.getBoundingClientRect();
-      at = box;
-      menu.style.left = `${box.left}px`;
-      menu.style.top = `${box.bottom + 8}px`;
+      if (open) place();
+      else failed.remove();
     };
+    const items = {};
     for (const [period, label] of PERIODS) {
       const item = el('button', '', label);
       item.setAttribute('role', 'menuitem');
-      item.addEventListener('click', () => { toggle(false); start(period); });
+      item.addEventListener('click', () => start(period));
       menu.append(item);
+      items[period] = item;
     }
-    button.addEventListener('click', () => toggle(menu.hidden));
+    // Pressing Flex again, or Escape, stops waiting for the card.
+    const cancel = () => { pending = null; host.showWait(); toggle(false); };
+    button.addEventListener('click', () => (menu.hidden ? toggle(true) : cancel()));
     host.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') { toggle(false); button.focus(); }
+      if (event.key === 'Escape') { cancel(); button.focus(); }
     });
-    host.closeMenu = () => toggle(false);
+    host.showWait = () => {
+      if (!pending) return wait.remove();
+      if (menu.hidden) toggle(true);
+      failed.remove();
+      if (wait.parentNode !== items[pending.period]) items[pending.period].append(wait);
+      const done = progress();
+      percent.textContent = `${done}%`;
+      fill.style.height = `${done}%`;
+      bolt.setAttribute('aria-valuenow', done);
+    };
+    host.showError = (message) => {
+      wait.remove();
+      toggle(true);
+      failed.textContent = message;
+      menu.append(failed);
+    };
+    host.closeMenu = () => { if (!pending) toggle(false); };
     host.closeIfMoved = () => {
       const box = button.getBoundingClientRect();
-      if (Math.abs(box.left - at.left) > 4 || Math.abs(box.top - at.top) > 4) toggle(false);
+      if (Math.abs(box.left - at.left) <= 4 && Math.abs(box.top - at.top) <= 4) return;
+      if (pending) place();
+      else toggle(false);
     };
     root.append(button, menu);
     return host;
@@ -115,6 +160,7 @@
   // Studio is a single-page app that redraws itself, so keep the button in place.
   function placeButton() {
     const spot = findSpot();
+    if (!FlexReader.isOverview()) pending = null; // You went somewhere else.
     if (spot && buttonHost?.isConnected && buttonHost.spot === spot.node) return;
     buttonHost?.remove();
     buttonHost = null;
@@ -123,6 +169,7 @@
     buttonHost.spot = spot.node;
     if (spot.floating) spot.node.before(buttonHost);
     else spot.node.after(buttonHost);
+    if (pending) buttonHost.showWait();
   }
 
   // ---- Read, open --------------------------------------------------------
@@ -136,31 +183,65 @@
     `);
     // Neither the mouse nor Tab can reach the copies. quiet.js keeps them from taking the keyboard.
     host.inert = true;
-    const open = async (url) => {
-      const frame = el('iframe');
-      frame.name = 'creator-pnl';
-      frame.src = url;
-      root.append(frame);
-      // Start as soon as the page is there. Its last pictures and scripts can take much longer.
-      for (;;) {
-        const page = frame.contentDocument;
-        // Nothing to read if YouTube sent us to a sign-in page instead.
-        if (!page) throw new Error('YouTube did not open your analytics. Reload the page and try again.');
-        if (page.URL !== 'about:blank' && page.body) break;
-        await new Promise((done) => setTimeout(done, 50));
-      }
-      step();
-      return createReader(frame.contentWindow, step);
-    };
     try {
       document.body.append(host);
       const [reports, overview] = await Promise.all([
-        open(FlexReader.reportUrl()).then((reader) => reader.readReportPage()),
-        open(FlexReader.overviewUrl()).then((reader) => reader.readOverviewPage())
+        visit(root, FlexReader.reportUrl(), 'readReportPage', step),
+        visit(root, FlexReader.overviewUrl(), 'readOverviewPage', step)
       ]);
       return FlexReader.combine(reports, overview);
     } finally {
       host.remove();
+    }
+  }
+
+  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+  // Opens one hidden page and reads it. YouTube sometimes leaves a page empty or reloads
+  // it halfway, so a page that does not work out is thrown away and opened again.
+  async function visit(root, url, work, step) {
+    let best = 0;
+    for (let tries = 0; ; tries++) {
+      // A second try starts over, so count only what is further than before.
+      let done = 0;
+      const count = () => { if (++done > best) { best = done; step(); } };
+      const frame = el('iframe');
+      frame.name = 'creator-pnl';
+      frame.src = url;
+      root.append(frame);
+      try {
+        return await visitOnce(frame, work, count, PATIENCE[tries]);
+      } catch (error) {
+        if (error.final || tries === PATIENCE.length - 1) throw error;
+      } finally {
+        frame.remove();
+      }
+    }
+  }
+
+  async function visitOnce(frame, work, count, patience) {
+    // Start as soon as the page is there. Its last pictures and scripts can take much longer.
+    let page;
+    for (const end = Date.now() + patience; ;) {
+      page = frame.contentDocument;
+      // Nothing to read if YouTube sent us to a sign-in page instead.
+      if (!page) throw new Error('YouTube did not open your analytics. Reload the page and try again.');
+      if (page.URL !== 'about:blank' && page.body) break;
+      if (Date.now() > end && !document.hidden) throw new Error('YouTube did not open your analytics. Try again.');
+      await sleep(50);
+    }
+    count();
+    let over = false;
+    const reloaded = (async () => {
+      while (!over) {
+        if (frame.contentDocument !== page) throw new Error('YouTube reloaded your analytics while they were read. Try again.');
+        await sleep(200);
+      }
+    })();
+    try {
+      return await Promise.race([createReader(frame.contentWindow, count)[work](patience), reloaded]);
+    } finally {
+      over = true;
     }
   }
 
@@ -171,7 +252,7 @@
     const mine = { id, done: 0 };
     const work = readHidden(() => {
       mine.done += 1;
-      if (reading === mine) showProgress(mine.done);
+      if (reading === mine) buttonHost?.showWait();
     }).then((found) => {
       failures = 0;
       last = { id, read: found };
@@ -194,87 +275,66 @@
     if (FlexReader.channelId() && age() > READ_AGAIN) read().catch(() => {});
   }
 
-  function start(period) {
-    if (age() < TOO_OLD) openCard(openOverlay().back, last.read, period);
-    else run(period);
+  const progress = () => (reading ? Math.min(100, Math.round(100 * reading.done / STEPS)) : 100);
+
+  // The menu stays open with the small logo until the card is there.
+  async function start(period) {
+    const mine = pending = { period };
+    try {
+      const work = age() < TOO_OLD ? last.read : read();
+      buttonHost?.showWait();
+      const found = await work;
+      if (pending === mine) openCard(found, period);
+    } catch (error) {
+      if (pending !== mine) return;
+      pending = null;
+      buttonHost?.showError(error.message);
+    }
+  }
+
+  // The card stays open while its numbers are read again.
+  async function refresh(period) {
+    const mine = overlay;
+    const found = await read();
+    if (mine && overlay === mine) openCard(found, period);
   }
 
   function closeOverlay() {
+    overlay?.old?.remove();
     overlay?.host.remove();
     overlay = null;
     stats = null;
-    showProgress = () => {};
   }
 
-  function openOverlay() {
-    closeOverlay();
+  function openCard(read, period) {
+    const old = overlay?.host;
     overlay = shadowHost(`
       :host { position: fixed; inset: 0; z-index: 2200; }
-      .back { position: absolute; inset: 0; display: grid; place-items: center;
-        background: rgba(8,8,10,.86); backdrop-filter: blur(6px);
-        color: #fff; font: 500 14px/22px Roboto, Arial, sans-serif; }
-      .box { max-width: 300px; text-align: center; }
-      .bolt { position: relative; width: 92px; height: 128px; margin: 0 auto 16px; background: #2a2b32;
-        clip-path: polygon(66.7% 0, 0 56%, 36.1% 56%, 83.3% 38%, 56.9% 38%, 66.7% 0, 100% 40%, 33.3% 100%, 45.8% 62%, 100% 40%); }
-      .fill { position: absolute; inset: auto 0 0; height: 0; background: #fff; transition: height .25s ease-out; }
-      .text { font-size: 20px; font-variant-numeric: tabular-nums; }
-      .failed .bolt { display: none; }
-      .failed .text { font-size: 14px; }
-      button { margin-top: 8px; padding: 4px 12px; border: 0; border-radius: 6px; cursor: pointer;
-        font: 500 13px/20px Roboto, Arial, sans-serif; background: none; color: #9699a3; }
-      button:hover { color: #fff; }
-      button:focus-visible { outline: 2px solid #8ab4ff; }
+      :host(.loading) { opacity: 0; pointer-events: none; }
       iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0;
-        background: transparent; color-scheme: dark; }
+        background: rgba(8,8,10,.86); backdrop-filter: blur(6px); color-scheme: dark; }
     `);
-    const back = el('div', 'back');
-    overlay.root.append(back);
+    overlay.old = old;
+    // Nothing shows until the card itself is ready.
+    overlay.host.className = 'loading';
     overlay.host.addEventListener('contextmenu', (event) => event.preventDefault());
-    document.body.append(overlay.host);
-    return { back };
-  }
-
-  function openCard(back, read, period) {
     stats = Object.freeze({ ...read, period });
     const frame = el('iframe');
     frame.title = 'Creator PnL editor';
     frame.allow = 'clipboard-write; autoplay';
     frame.src = chrome.runtime.getURL('card.html');
-    back.replaceChildren(frame);
+    overlay.root.append(frame);
+    document.body.append(overlay.host);
   }
 
-  async function run(period) {
-    const { back } = openOverlay();
-    const mine = overlay;
-    const box = el('div', 'box');
-    const bolt = el('div', 'bolt');
-    const fill = el('div', 'fill');
-    const text = el('div', 'text');
-    const cancel = el('button', '', 'Cancel');
-    bolt.setAttribute('role', 'progressbar');
-    bolt.setAttribute('aria-label', 'Reading your stats');
-    cancel.addEventListener('click', closeOverlay);
-    bolt.append(fill);
-    box.append(bolt, text, cancel);
-    back.append(box);
-    // The logo fills up only when one more thing has really been read.
-    showProgress = (done) => {
-      const percent = Math.min(100, Math.round(100 * done / STEPS));
-      text.textContent = `${percent}%`;
-      fill.style.height = `${percent}%`;
-      bolt.setAttribute('aria-valuenow', percent);
-    };
-    try {
-      const work = read();
-      showProgress(reading.done);
-      const found = await work;
-      if (overlay === mine) openCard(back, found, period);
-    } catch (error) {
-      box.classList.add('failed');
-      text.setAttribute('role', 'alert');
-      text.textContent = error.message;
-      cancel.textContent = 'Close';
-    }
+  function showCard() {
+    if (!overlay) return;
+    overlay.old?.remove();
+    overlay.old = null;
+    overlay.host.className = '';
+    pending = null;
+    buttonHost?.showWait();
+    buttonHost?.closeMenu();
   }
 
   // Only this extension's own pages can send these messages. Web pages cannot.
@@ -282,7 +342,12 @@
     if (sender.id !== chrome.runtime.id) return;
     if (message?.type === 'get-stats') reply(stats);
     if (message?.type === 'close') closeOverlay();
-    if (message?.type === 'refresh' && PERIODS.some(([id]) => id === message.period)) run(message.period);
+    if (message?.type === 'ready') showCard();
+    if (message?.type === 'progress') reply(progress());
+    if (message?.type === 'refresh' && PERIODS.some(([id]) => id === message.period)) {
+      refresh(message.period).catch((error) => reply({ error: error.message }));
+      return true; // The answer comes later.
+    }
   });
 
   placeButton();

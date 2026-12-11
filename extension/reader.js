@@ -18,12 +18,16 @@ const createReader = ({ document, location }, step = () => {}) => {
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
   async function waitFor(check, timeout, message) {
-    const end = Date.now() + timeout;
+    let spent = 0;
     for (;;) {
       const result = check();
       if (result) return result;
-      if (Date.now() > end) throw new Error(message);
+      if (spent > timeout) throw new Error(message);
+      const before = Date.now();
       await sleep(100);
+      // Browsers slow down a tab you are not looking at, and a computer can go to sleep.
+      // Neither is YouTube's fault, so that time does not count.
+      if (!window.document.hidden) spent += Math.min(1000, Date.now() - before);
     }
   }
 
@@ -333,27 +337,30 @@ const createReader = ({ document, location }, step = () => {}) => {
     return () => style.remove();
   }
 
-  async function readReportPage() {
-    const report = await waitFor(() => reportDates().length && readReport(), 30000,
+  // `patience` is how long the first numbers may take to show up.
+  async function readReportPage(patience) {
+    const report = await waitFor(() => reportDates().length && readReport(), patience,
       'YouTube did not load your daily stats. Try again.');
     return readReports(report);
   }
 
-  async function readOverviewPage() {
+  async function readOverviewPage(patience) {
     if (!document.documentElement.lang.startsWith('en')) {
-      throw new Error('Creator PnL needs YouTube Studio to be in English for now.');
+      const error = new Error('Creator PnL needs YouTube Studio to be in English for now.');
+      error.final = true; // Trying again will not help.
+      throw error;
     }
     const cover = uncover();
     try {
-      return await readOverview();
+      return await readOverview(patience);
     } finally {
       cover();
     }
   }
 
-  async function readOverview() {
+  async function readOverview(patience) {
     await waitFor(() => periodValues().views && liveValues().views48 && liveValues().totalSubs,
-      30000, 'YouTube did not load your Overview numbers. Try again.');
+      patience, 'YouTube did not load your Overview numbers. Try again.');
     let changed = () => true;
     if (!isClassic() || !pickerTexts().includes('Last 28 days')) {
       changed = changedFrom(periodValues());
