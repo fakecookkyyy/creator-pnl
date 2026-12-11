@@ -14,11 +14,6 @@
   let reading = null;
   let failures = 0;
   let nextTry = Date.now() + 1000; // Let your own page load first.
-  // How many hidden pages load at once: two, or all of them once you press Flex.
-  const QUIET = 2;
-  let slots = QUIET;
-  let busy = 0;
-  const waiting = [];
 
   const el = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -63,11 +58,13 @@
     menu.setAttribute('role', 'menu');
     menu.hidden = true;
 
+    let at = { left: 0, top: 0 };
     const toggle = (open) => {
       menu.hidden = !open;
       button.setAttribute('aria-expanded', String(open));
       if (!open) return;
       const box = button.getBoundingClientRect();
+      at = box;
       menu.style.left = `${box.left}px`;
       menu.style.top = `${box.bottom + 8}px`;
     };
@@ -82,6 +79,10 @@
       if (event.key === 'Escape') { toggle(false); button.focus(); }
     });
     host.closeMenu = () => toggle(false);
+    host.closeIfMoved = () => {
+      const box = button.getBoundingClientRect();
+      if (Math.abs(box.left - at.left) > 4 || Math.abs(box.top - at.top) > 4) toggle(false);
+    };
     root.append(button, menu);
     return host;
   }
@@ -89,7 +90,8 @@
   document.addEventListener('click', (event) => {
     if (buttonHost && event.target !== buttonHost) buttonHost.closeMenu();
   }, true);
-  document.addEventListener('scroll', () => buttonHost?.closeMenu(), true);
+  // Other parts of Studio scroll by themselves, so only close when the button itself moves.
+  document.addEventListener('scroll', () => buttonHost?.closeIfMoved(), true);
 
   // Where the button goes: next to the date chips on the new layout, or above the
   // metrics card on the classic layout and on OG Studio's copy of it.
@@ -122,23 +124,7 @@
 
   // ---- Read, open --------------------------------------------------------
 
-  async function turn(work) {
-    while (busy >= slots) await new Promise((go) => waiting.push(go));
-    busy += 1;
-    try {
-      return await work();
-    } finally {
-      busy -= 1;
-      waiting.shift()?.();
-    }
-  }
-
-  function hurry() {
-    slots = Infinity;
-    waiting.splice(0).forEach((go) => go());
-  }
-
-  // The numbers come from hidden, freshly loaded copies of Studio. The page you
+  // The numbers come from two hidden, freshly loaded copies of Studio. The page you
   // are on stays where it is, and edits made to it never reach them.
   async function readHidden() {
     const { host, root } = shadowHost(`
@@ -147,34 +133,28 @@
     `);
     // Neither the mouse nor Tab can reach the copies. quiet.js keeps them from taking the keyboard.
     host.inert = true;
-    const visit = (url, look) => turn(async () => {
+    const open = async (url) => {
       const frame = el('iframe');
       frame.name = 'creator-pnl';
       frame.src = url;
-      const loaded = new Promise((done) => frame.addEventListener('load', done, { once: true }));
       root.append(frame);
-      try {
-        await loaded;
+      // Start as soon as the page is there. Its last pictures and scripts can take much longer.
+      for (;;) {
+        const page = frame.contentDocument;
         // Nothing to read if YouTube sent us to a sign-in page instead.
-        if (!frame.contentDocument) throw new Error('YouTube did not open your analytics. Reload the page and try again.');
-        return await look(createReader(frame.contentWindow));
-      } finally {
-        frame.remove();
+        if (!page) throw new Error('YouTube did not open your analytics. Reload the page and try again.');
+        if (page.URL !== 'about:blank' && page.body) break;
+        await new Promise((done) => setTimeout(done, 50));
       }
-    });
-    const report = (period, days) => visit(FlexReader.reportUrl(period, days), (reader) => reader.readReportPage(period, days));
-    // A period YouTube does not offer (such as a month that just began) is left out.
-    const extra = (work) => FlexReader.optional(() => work);
+      return createReader(frame.contentWindow);
+    };
     try {
       document.body.append(host);
-      const days28 = report('28d');
-      // The last day with numbers is only known once the 28-day report is in.
-      const byDay = (period) => days28.then(({ days }) => (days ? report(period, days) : null));
-      const [first, overview, month, lifetime, daily, two] = await Promise.all([
-        days28, visit(FlexReader.overviewUrl(), (reader) => reader.readOverviewPage()),
-        extra(report('month')), extra(report('lifetime')), extra(byDay('daily')), extra(byDay('48h'))
+      const [reports, overview] = await Promise.all([
+        open(FlexReader.reportUrl()).then((reader) => reader.readReportPage()),
+        open(FlexReader.overviewUrl()).then((reader) => reader.readOverviewPage())
       ]);
-      return FlexReader.combine({ '28d': first, daily, '48h': two, month, lifetime }, overview);
+      return FlexReader.combine(reports, overview);
     } finally {
       host.remove();
     }
@@ -192,11 +172,7 @@
       failures += 1;
       nextTry = Date.now() + 2 * MINUTE;
       throw error;
-    }).finally(() => {
-      if (reading?.work !== work) return;
-      reading = null;
-      slots = QUIET;
-    });
+    }).finally(() => { if (reading?.work === work) reading = null; });
     reading = { id, work };
     return work;
   }
@@ -261,9 +237,7 @@
     cancel.addEventListener('click', closeOverlay);
     box.replaceChildren(text, cancel);
     try {
-      const reads = read();
-      hurry();
-      const found = await reads;
+      const found = await read();
       if (overlay === mine) openCard(back, found, period);
     } catch (error) {
       text.textContent = error.message;

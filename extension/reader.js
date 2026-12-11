@@ -5,7 +5,7 @@
 // from YouTube's own reports in Advanced mode.
 // It only looks at the page and presses YouTube's own buttons. It never touches
 // cookies, tokens or YouTube's private API.
-// It reads hidden copies of Studio: one on Overview, and one per period on the report.
+// It reads two hidden copies of Studio: one on Overview, one on the report.
 'use strict';
 
 const createReader = ({ document, location }) => {
@@ -22,7 +22,7 @@ const createReader = ({ document, location }) => {
       const result = check();
       if (result) return result;
       if (Date.now() > end) throw new Error(message);
-      await sleep(200);
+      await sleep(100);
     }
   }
 
@@ -158,26 +158,10 @@ const createReader = ({ document, location }) => {
   const channelId = () => /^\/channel\/([\w-]+)/.exec(location.pathname)?.[1];
   const overviewUrl = () => `/channel/${channelId()}/analytics/tab-overview/period-default`;
 
-  // Midnight in California, where YouTube's days begin, for a date such as "Dec 9, 2026".
-  function midnight(date, later = 0) {
-    const day = new Date(date);
-    const utc = (hour) => Date.UTC(day.getFullYear(), day.getMonth(), day.getDate() + later, hour);
-    const hourThere = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' });
-    return [7, 8].map(utc).find((time) => Number(hourThere.format(time)) === 0);
-  }
-
-  const REPORTS = {
-    '28d': () => '4_weeks',
-    daily: ([last]) => `${midnight(last)},${midnight(last, 1)}`,
-    '48h': ([last, previous]) => `${midnight(previous)},${midnight(last, 1)}`,
-    month: () => 'current_month',
-    lifetime: () => 'lifetime'
-  };
-
-  function reportUrl(period, days) {
+  function reportUrl() {
     const id = channelId();
     const query = new URLSearchParams([
-      ['entity_type', 'CHANNEL'], ['entity_id', id], ['time_period', REPORTS[period](days)],
+      ['entity_type', 'CHANNEL'], ['entity_id', id], ['time_period', '4_weeks'],
       ['explore_type', 'TABLE_AND_CHART'], ['metrics_computation_type', 'DELTA'],
       ['metric', 'EXTERNAL_VIEWS'], ['granularity', 'DAY'],
       ['t_metrics', 'EXTERNAL_VIEWS'], ['t_metrics', 'SUBSCRIBERS_NET_CHANGE'],
@@ -240,30 +224,61 @@ const createReader = ({ document, location }) => {
       .toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }));
   }
 
-  // Whether the dates on the report are the ones that were asked for.
-  function rightDates(period, days) {
-    const lines = reportDates();
-    if (period === '28d') return lines.includes('Last 28 days');
-    if (period === 'daily') return lines.includes(days[0]);
-    if (period === '48h') return lines.some((line) => line.endsWith(days[0].slice(-8)) && /–/.test(line)) && !lines.includes('Last 28 days');
-    if (period === 'month') return lines.some((line) => MONTHS.includes(line));
-    return lines.includes('Lifetime');
-  }
-
-  // Waits for the table to fill in and stop changing.
-  async function readReportPage(period, days) {
+  // Runs `change`, then waits for a table that is new and has stopped changing.
+  async function nextReport(change, isRight = () => true) {
+    const oldDates = reportDates().join();
+    const old = JSON.stringify(readReport());
+    await change();
     let last = '';
     let since = Date.now();
-    const report = await waitFor(() => {
-      const found = readReport();
-      const key = JSON.stringify(found);
+    return waitFor(() => {
+      const report = readReport();
+      const key = JSON.stringify(report);
       if (key !== last) {
         last = key;
         since = Date.now();
       }
-      return found && rightDates(period, days) && Date.now() - since > 800 ? found : null;
-    }, 30000, 'YouTube did not load your daily stats. Try again.');
-    return { ...report, days: lastDays() };
+      // Two periods of a new channel can be identical, so accept that after a while.
+      return report && reportDates().join() !== oldDates && isRight() &&
+        Date.now() - since > (key === old ? 5000 : 500) ? report : null;
+    }, 12000, 'YouTube did not load this period.');
+  }
+
+  async function openDates(id) {
+    (await waitFor(() => shown('yta-explore-page yta-time-picker ytcp-dropdown-trigger'), 8000, 'No date menu.')).click();
+    (await waitFor(() => shown(`tp-yt-paper-item[test-id="${id}"]`), 4000, 'This period is not offered.')).click();
+  }
+
+  async function pickDates(first, last) {
+    await openDates('fixed');
+    const picker = await waitFor(() => shown('ytcp-date-period-picker'), 4000, 'No date boxes.');
+    const boxes = await waitFor(() => {
+      const found = [...picker.querySelectorAll('input')].filter((el) => el.getClientRects().length);
+      return found.length === 2 ? found : null;
+    }, 4000, 'No date boxes.');
+    for (const [box, date] of [[boxes[0], first], [boxes[1], last]]) {
+      box.value = date;
+      box.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      box.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, composed: true }));
+      await sleep(250);
+    }
+    picker.querySelector('#apply-button').click();
+  }
+
+  // Reads every period in the report. One that does not load is left out.
+  async function readReports(days28) {
+    const reports = { '28d': days28 };
+    const days = lastDays();
+    if (days) {
+      const [last, previous] = days;
+      reports.daily = await optional(() => nextReport(() => pickDates(last, last), () => reportDates().includes(last)));
+      if (reports.daily) reports.daily.date = last;
+      reports['48h'] = await optional(() => nextReport(() => pickDates(previous, last)));
+    }
+    reports.month = await optional(() => nextReport(() => openDates('current_month')));
+    reports.lifetime = await optional(() => nextReport(() => openDates('lifetime')));
+    return reports;
   }
 
   // ---- Everything together ------------------------------------------------
@@ -307,6 +322,12 @@ const createReader = ({ document, location }) => {
     style.textContent = 'html.og-active main#main > .all-pages.all-pages { display: block !important; }';
     document.head.append(style);
     return () => style.remove();
+  }
+
+  async function readReportPage() {
+    const report = await waitFor(() => reportDates().length && readReport(), 30000,
+      'YouTube did not load your daily stats. Try again.');
+    return readReports(report);
   }
 
   async function readOverviewPage() {
@@ -365,7 +386,7 @@ const createReader = ({ document, location }) => {
     const { daily, '48h': two } = reports;
     return {
       periods: {
-        daily: daily && addsUp(daily) ? { ...daily.total, date: daily.days[0] } : null,
+        daily: daily && addsUp(daily) ? { ...daily.total, date: daily.date } : null,
         // Overview has 48-hour views only, so subs and revenue use the last two full days.
         '48h': { views: views48, subs: two?.total.subs, revenue: two?.total.revenue },
         '28d': days28,
@@ -379,7 +400,7 @@ const createReader = ({ document, location }) => {
     };
   }
 
-  return Object.freeze({ isOverview, isClassic, channelId, overviewUrl, reportUrl, menuChip, optional,
+  return Object.freeze({ isOverview, isClassic, channelId, overviewUrl, reportUrl, menuChip,
     readReportPage, readOverviewPage, combine });
 };
 

@@ -13,17 +13,20 @@ function draw(){const d=DATA[shown];app.innerHTML=`<chip-bar-view-model><div cla
 app.querySelector('[role=combobox]').onclick=()=>{open=true;draw()};
 app.querySelectorAll('yt-list-item-view-model').forEach(i=>i.onclick=()=>{label=i.textContent;open=false;draw();setTimeout(()=>{shown=label;draw()},2500)})}
 // Advanced mode's content type report.
-// The period comes from the link. Days start at midnight in California, as on YouTube.
-const day=i=>new Date(now-864e5*(i+1)).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
-const there=t=>new Date(t).toLocaleString('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',year:'numeric',hour:'numeric',hourCycle:'h23'});
-const asked=new URLSearchParams(location.search).get('time_period')||'';
-const rperiod=SPLITS=>asked in SPLITS?asked:(([a,b])=>there(b-1)!==day(0)+', 23'?'bad':there(a)===day(0)+', 00'?'one':there(a)===day(1)+', 00'?'two':'bad')(asked.split(',').map(Number));
+let rperiod='4_weeks',rread='4_weeks',rmenu='',rload=false;
 const SPLIT={'4_weeks':[['Total','19,712,347','33,823','$12.34'],['Shorts','19,014,569','39,285','$10.00'],['Videos','700,705','3','$2.34'],['Other','0','-5,465','$0.00']],one:[['Total','773,313','2,323','$1.50'],['Shorts','773,000','2,300','$1.20'],['Videos','313','23','$0.30']],two:[['Total','1,743,678','4,754','$3.75'],['Shorts','1,742,000','4,700','$3.00'],['Videos','1,678','54','$0.75']],current_month:[['Total','7,931,175','16,898','$12.34'],['Shorts','7,900,000','16,000','$12.00'],['Videos','31,175','898','$0.34']],lifetime:[['Total','24,100,000','35,900','$1,200.00'],['Shorts','20,000,000','30,000','$200.00'],['Videos','4,100,000','5,900','$1,000.00']]};
 function report(){const row=(c,d,v)=>`<yta-explore-table-row class="${c}"><div><span>${d}</span></div>${v.map(x=>`<div class="metric-column"><div class="value">${x}</div><div class="formatted-percentage">3.9%</div></div>`).join('')}</yta-explore-table-row>`;
+const day=i=>new Date(now-864e5*(i+1)).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
 const head=['Views','Subscribers','Estimated revenue'].map(t=>`<yta-explore-table-header-cell><div id="header-title">${t}</div></yta-explore-table-header-cell>`).join('');
-const p=rperiod(SPLIT),body=()=>SPLIT[p].map((r,i)=>row(i?'breakdown-row':'total-row',r[0],r.slice(1))).join('');
-const show=b=>app.innerHTML=`<yta-explore-page><yta-time-picker><ytcp-dropdown-trigger><div>${p==='one'?day(0):p==='two'?day(1).replace(/,.*/,'')+' – '+day(0):'Nov 12 – '+day(0)}</div><span>${{'4_weeks':'Last 28 days',current_month:M,lifetime:'Lifetime'}[p]||'Custom'}</span></ytcp-dropdown-trigger></yta-time-picker>${head}${b}</yta-explore-page>`;
-show('');setTimeout(()=>show(body()),900)}
+const body=rload?'':SPLIT[rread].map((r,i)=>row(i?'breakdown-row':'total-row',r[0],r.slice(1))).join('');
+const items={dates:['4_weeks','lifetime','current_month','fixed'].map(t=>`<tp-yt-paper-item test-id="${t}">${t}</tp-yt-paper-item>`).join(''),fixed:'<ytcp-date-period-picker><input><input><ytcp-button id="apply-button">Apply</ytcp-button></ytcp-date-period-picker>'}[rmenu]||'';
+app.innerHTML=`<yta-explore-page><div id="icon-buttons-right"><ytcp-icon-button aria-label="Send Feedback">?</ytcp-icon-button><ytcp-icon-button id="close-button">X</ytcp-icon-button></div><yta-time-picker><ytcp-dropdown-trigger><div>${rperiod==='one'?day(0):rperiod==='two'?day(1)+' – '+day(0):'Nov 12 – '+day(0)}</div><span>${rperiod}</span></ytcp-dropdown-trigger></yta-time-picker>${items}${head}${body}</yta-explore-page>`;
+// Like YouTube: the label changes first, old numbers stay a moment, then clear, then load.
+const load=p=>{rmenu='';rperiod=p;report();setTimeout(()=>{rload=true;report()},300);setTimeout(()=>{rload=false;rread=p;report()},900)};
+app.querySelector('yta-time-picker ytcp-dropdown-trigger').onclick=()=>{rmenu='dates';report()};
+app.querySelectorAll('tp-yt-paper-item').forEach(i=>i.onclick=()=>{const t=i.getAttribute('test-id');if(t==='fixed'){rmenu='fixed';report()}else load(t)});
+const apply=app.querySelector('#apply-button');if(apply)apply.onclick=()=>{const [a,b]=[...app.querySelectorAll('input')].map(e=>e.value);load(a===day(0)&&b===day(0)?'one':a===day(1)&&b===day(0)?'two':'bad')};
+document.querySelector('#close-button').onclick=()=>{history.pushState({},'',location.pathname.replace(/analytics.*/,MODE==='classic'?'analytics/tab-overview/period-default':'analytics/hub_overview'));app.innerHTML='';setTimeout(overview,600)}}
 // The classic layout (what OG Studio turns back on), and OG Studio's own copy of it.
 const MODE=location.pathname.includes('UCclassic')?'classic':location.pathname.includes('UCrebuilt')?'rebuilt':'new';
 const RANGE={'Last 28 days':['19.7M','+33.8K','$12.34','Nov 12 – Dec 9, 2020'],[M]:['7.9M','+16.9K','$12.34',`${m} 1 – 9, ${y}`],'Lifetime':['24.1M','+35.2K','$1.2K','Jan 5, 2020 – Dec 9, 2020']};
