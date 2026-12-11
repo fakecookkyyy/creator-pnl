@@ -1,0 +1,8 @@
+{
+  "name": "flex-card-for-youtube-studio",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": { "test": "node tests/run.mjs" },
+  "devDependencies": { "playwright": "^1.55.0" }
+}

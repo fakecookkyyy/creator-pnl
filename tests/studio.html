@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Mock Studio</title>
+<style>body{background:#0f0f0f;color:#f1f1f1;font:14px Roboto,Arial;margin:40px}.ytChipBarViewModelChipBarScrollContainer{display:flex;gap:8px}.ytChipShapeChip{background:#272727;padding:6px 12px;border-radius:8px}button{all:unset;cursor:pointer}yt-card-view-model{display:block;border:1px solid #333;border-radius:12px;padding:16px;margin:12px 0;width:600px}#menu{background:#282828;width:140px}</style>
+<ytcp-navigation-drawer><img class="thumbnail image-thumbnail" alt="Test Channel" src="https://yt3.ggpht.com/mock=s176" width="60"></ytcp-navigation-drawer>
+<div id="app"></div>
+<script>
+// Same element names and roles as the real Overview page. Numbers arrive late on purpose.
+const now=new Date(),M=now.toLocaleString('en-US',{month:'long'}),m=M.slice(0,3),y=now.getFullYear();
+const DATA={'28 days':['19.7M','+34K','$12.34','Nov 12, 2020'],[M]:['7.9M','+19K','$12.34',`${m} 1, ${y}`],'Lifetime':['24.1M','+35.9K','$1.2K','Jan 5, 2020']};
+let label='28 days',shown='28 days',open=false;
+const card=(t,...v)=>`<yt-card-view-model><h2><span>${t}</span></h2>${v.map(x=>`<div><span>${x}</span></div>`).join('')}</yt-card-view-model>`;
+const chip=(t,r)=>`<div class="ytChipBarViewModelChipWrapper"><button role="${r}"><div class="ytChipShapeChip">${t}</div></button></div>`;
+function draw(){const d=DATA[shown];app.innerHTML=`<chip-bar-view-model><div class="ytChipBarViewModelChipBarScrollContainer">${chip('7 days','tab')}${chip('28 days','tab')}${chip('90 days','tab')}${chip(label==='28 days'?'More':label,'combobox')}</div></chip-bar-view-model>${open?`<div id="menu">${['365 days','Lifetime',String(y),M].map(t=>`<yt-list-item-view-model role="listitem"><button>${t}</button></yt-list-item-view-model>`).join('')}</div>`:''}`+card('Views',d[0],d[3],'1.6M','0')+card('Subscribers',d[1])+card('Estimated revenue',d[2])+card('48 hour views','Engaged views','1,461,268','50,000')+card('Total subscribers','36,001');
+app.querySelector('[role=combobox]').onclick=()=>{open=true;draw()};
+app.querySelectorAll('yt-list-item-view-model').forEach(i=>i.onclick=()=>{label=i.textContent;open=false;draw();setTimeout(()=>{shown=label;draw()},2500)})}
+// The by-day report: 28 rows that add up to the 28-day totals on Overview.
+const ROWS=[[773313,2323,1.5],[970365,2431,2.25]];for(let i=2;i<28;i++)ROWS.push([Math.round((19712347-1743678)/26),Math.round((33823-4754)/26),.33]);
+function report(){const row=(c,d,v)=>`<yta-explore-table-row class="${c}"><div><span>${d}</span></div>${v.map(x=>`<div class="metric-column"><div class="value">${x}</div><div class="formatted-percentage">3.9%</div></div>`).join('')}</yta-explore-table-row>`;
+const day=i=>new Date(now-864e5*(i+1)).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+app.innerHTML='<yta-explore-page><div id="icon-buttons-right"><ytcp-icon-button aria-label="Send Feedback">?</ytcp-icon-button><ytcp-icon-button id="close-button">X</ytcp-icon-button></div>'+['Views','Subscribers','Estimated revenue'].map(t=>`<yta-explore-table-header-cell><div id="header-title">${t}</div></yta-explore-table-header-cell>`).join('')+row('total-row','Total',['19,712,347','33,823','$12.34'])+ROWS.map((r,i)=>row('breakdown-row',day(i),[r[0].toLocaleString(),r[1].toLocaleString(),'$'+r[2].toFixed(2)])).join('')+'</yta-explore-page>';
+document.querySelector('#close-button').onclick=()=>{history.pushState({},'',location.pathname.replace(/analytics.*/,'analytics/hub_overview'));app.innerHTML='';setTimeout(draw,600)}}
+setTimeout(location.pathname.endsWith('/explore')?report:draw,800);
+</script></html>

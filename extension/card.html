@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="dark">
+  <title>Flex Card</title>
+  <link rel="stylesheet" href="card.css">
+</head>
+<body>
+  <main class="window" role="dialog" aria-label="Flex Card" hidden>
+    <canvas id="card" width="1440" height="960" role="img" aria-label="Preview of your flex card"></canvas>
+
+    <div class="bar">
+      <div id="periods" class="seg" role="group" aria-label="Time range"></div>
+      <span class="gap"></span>
+      <div id="hero" class="seg" role="group" aria-label="Big number"></div>
+    </div>
+
+    <div class="bar">
+      <div class="seg" role="group" aria-label="Background type">
+        <button id="tab-image" type="button">Image</button>
+        <button id="tab-video" type="button">Video</button>
+      </div>
+      <p id="status" role="status"></p>
+      <button id="refresh" type="button" title="Reload YouTube and read the numbers again">Refresh</button>
+    </div>
+
+    <div id="backgrounds" class="strip">
+      <div id="thumbs"></div>
+      <button id="upload" type="button" class="upload"><b aria-hidden="true">+</b><span id="upload-label">Upload image</span><small>max 100 MB</small></button>
+      <input id="file" type="file" hidden>
+    </div>
+
+    <div id="customize" class="strip panel" hidden>
+      <div id="stats" class="row" role="group" aria-label="What to show"></div>
+      <div class="row">
+        <span id="colors" class="row" role="group" aria-label="Color"></span>
+        <label>Darken <input id="dim" type="range" min="0" max="90" step="5"></label>
+      </div>
+    </div>
+
+    <div class="bar">
+      <button id="customize-toggle" type="button" aria-expanded="false" aria-controls="customize">Customize</button>
+      <span class="gap"></span>
+      <select id="quality" aria-label="Size">
+        <option value="0.5">Low</option>
+        <option value="1">High</option>
+      </select>
+      <button id="download" type="button">Download</button>
+      <button id="copy" type="button">Copy</button>
+    </div>
+  </main>
+  <script src="art.js"></script>
+  <script src="card.js"></script>
+</body>
+</html>
