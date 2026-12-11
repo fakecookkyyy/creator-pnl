@@ -5,7 +5,7 @@
 // from YouTube's own reports in Advanced mode.
 // It only looks at the page and presses YouTube's own buttons. It never touches
 // cookies, tokens or YouTube's private API.
-// It can read the page you are on, or a hidden copy of Studio in a frame.
+// It reads two hidden copies of Studio: one on Overview, one on the report.
 'use strict';
 
 const createReader = ({ document, location }) => {
@@ -155,10 +155,11 @@ const createReader = ({ document, location }) => {
 
   // ---- Content type report -----------------------------------------------
 
-  const isReport = () => /^\/channel\/[\w-]+\/analytics\/[\w-]+(\/period-[\w,%-]+)?\/explore$/.test(location.pathname);
+  const channelId = () => /^\/channel\/([\w-]+)/.exec(location.pathname)?.[1];
+  const overviewUrl = () => `/channel/${channelId()}/analytics/tab-overview/period-default`;
 
   function reportUrl() {
-    const id = /^\/channel\/([\w-]+)/.exec(location.pathname)[1];
+    const id = channelId();
     const query = new URLSearchParams([
       ['entity_type', 'CHANNEL'], ['entity_id', id], ['time_period', '4_weeks'],
       ['explore_type', 'TABLE_AND_CHART'], ['metrics_computation_type', 'DELTA'],
@@ -167,7 +168,7 @@ const createReader = ({ document, location }) => {
       ['t_metrics', 'TOTAL_ESTIMATED_EARNINGS'], ['dimension', 'CREATOR_CONTENT_TYPE'],
       ['o_column', 'EXTERNAL_VIEWS'], ['o_direction', 'ANALYTICS_ORDER_DIRECTION_DESC']
     ]);
-    return `/channel/${id}/analytics/tab-overview/period-default/explore?${query}`;
+    return `${overviewUrl()}/explore?${query}`;
   }
 
   // "7.9M" -> 7900000, "$1,234.50" -> 1234.5, "—" -> null
@@ -244,9 +245,7 @@ const createReader = ({ document, location }) => {
   }
 
   async function openDates(id) {
-    const trigger = shown('yta-explore-page yta-time-picker ytcp-dropdown-trigger');
-    if (!trigger) throw new Error('No date menu.');
-    trigger.click();
+    (await waitFor(() => shown('yta-explore-page yta-time-picker ytcp-dropdown-trigger'), 8000, 'No date menu.')).click();
     (await waitFor(() => shown(`tp-yt-paper-item[test-id="${id}"]`), 4000, 'This period is not offered.')).click();
   }
 
@@ -258,12 +257,10 @@ const createReader = ({ document, location }) => {
       return found.length === 2 ? found : null;
     }, 4000, 'No date boxes.');
     for (const [box, date] of [[boxes[0], first], [boxes[1], last]]) {
-      box.focus();
       box.value = date;
       box.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
       box.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
       box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, composed: true }));
-      box.blur();
       await sleep(250);
     }
     picker.querySelector('#apply-button').click();
@@ -281,17 +278,7 @@ const createReader = ({ document, location }) => {
     }
     reports.month = await optional(() => nextReport(() => openDates('current_month')));
     reports.lifetime = await optional(() => nextReport(() => openDates('lifetime')));
-    await optional(() => nextReport(() => openDates('4_weeks')));
     return reports;
-  }
-
-  async function leaveReport() {
-    const buttons = [...document.querySelectorAll('yta-explore-page #icon-buttons-right ytcp-icon-button')]
-      .filter((el) => el.getClientRects().length);
-    const close = buttons.find((el) => /close/i.test(el.id + el.getAttribute('aria-label'))) || buttons.at(-1);
-    if (!close) throw new Error('Could not get back to your Overview page. Try again.');
-    close.click();
-    await waitFor(isOverview, 10000, 'Could not get back to your Overview page. Try again.');
   }
 
   // ---- Everything together ------------------------------------------------
@@ -337,26 +324,25 @@ const createReader = ({ document, location }) => {
     return () => style.remove();
   }
 
-  async function readAll(progress) {
+  async function readReportPage() {
+    const report = await waitFor(() => reportDates().length && readReport(), 30000,
+      'YouTube did not load your daily stats. Try again.');
+    return readReports(report);
+  }
+
+  async function readOverviewPage() {
     if (!document.documentElement.lang.startsWith('en')) {
       throw new Error('Creator PnL needs YouTube Studio to be in English for now.');
     }
     const cover = uncover();
     try {
-      return await readPages(progress);
+      return await readOverview();
     } finally {
       cover();
     }
   }
 
-  async function readPages(progress) {
-    progress('Reading your daily stats…');
-    const report = await waitFor(() => reportDates().length && readReport(), 30000,
-      'YouTube did not load your daily stats. Try again.');
-    const reports = await readReports(report);
-    await leaveReport();
-
-    progress('Reading your Overview…');
+  async function readOverview() {
     await waitFor(() => periodValues().views && liveValues().views48 && liveValues().totalSubs,
       30000, 'YouTube did not load your Overview numbers. Try again.');
     let changed = () => true;
@@ -365,17 +351,14 @@ const createReader = ({ document, location }) => {
       await pick('28d');
     }
     const days28 = await settledValues(changed);
-    checkMatch(report, days28);
     const { totalSubs, views48 } = liveValues();
 
-    progress('Reading this month…');
     const month = await optional(async () => {
       changed = changedFrom(periodValues());
       await pick('month');
       return settledValues((stableFor) => isThisMonth(MONTHS[new Date().getMonth()]) && changed(stableFor));
     });
 
-    progress('Reading your lifetime stats…');
     const lifetime = await optional(async () => {
       const before = periodMark();
       changed = changedFrom(periodValues());
@@ -385,7 +368,13 @@ const createReader = ({ document, location }) => {
         (periodMark() !== before || stableFor > 8000) && changed(stableFor)));
       return { ...values, subs: totalSubs };
     });
+    await optional(() => waitFor(() => channel().avatar, 5000, 'No picture.'));
+    return { days28, month, lifetime, totalSubs, views48, channel: channel() };
+  }
 
+  // Puts the two pages together, after checking that they agree.
+  function combine(reports, { days28, month, lifetime, totalSubs, views48, channel: owner }) {
+    checkMatch(reports['28d'], days28);
     // Leave out the split of a period whose report does not add up or match Overview.
     const overview = { '28d': days28, month, lifetime: lifetime && { views: lifetime.views } };
     const split = { long: {}, shorts: {} };
@@ -406,12 +395,13 @@ const createReader = ({ document, location }) => {
       },
       split,
       totalSubs,
-      channel: channel(),
+      channel: owner,
       readAt: Date.now()
     };
   }
 
-  return Object.freeze({ isOverview, isReport, isClassic, reportUrl, menuChip, readAll });
+  return Object.freeze({ isOverview, isClassic, channelId, overviewUrl, reportUrl, menuChip,
+    readReportPage, readOverviewPage, combine });
 };
 
 const FlexReader = createReader(window);

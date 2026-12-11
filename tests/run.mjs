@@ -380,18 +380,44 @@ frame.locator('#close').click().catch(() => {});
 await page.waitForTimeout(1000);
 assert.equal(page.frames().length, 1, 'the X should close the card');
 
-// Pressing Flex again soon opens the same numbers right away.
+// Opening Studio is enough: the numbers are read before Flex is pressed, without
+// taking the keyboard or the Back button.
+await page.goto('https://studio.youtube.com/channel/UCtest/analytics/hub_overview?first');
+await page.goto(URL_);
+await page.evaluate(() => {
+  const box = document.createElement('textarea');
+  box.id = 'typing';
+  document.body.append(box);
+  box.focus();
+  window.lost = 0;
+  box.addEventListener('blur', () => { window.lost += 1; });
+});
+const reads = () => page.frames().length > 1;
+let typed = '';
+for (let i = 0; i < 200 && !(typed.length > 8 && !reads()); i++) {
+  if (reads()) {
+    await page.keyboard.type('a');
+    typed += 'a';
+  }
+  await page.waitForTimeout(150);
+}
+assert.ok(typed.length > 8 && !reads(), 'the background read did not run or did not finish');
+console.log(`ok background read took about ${Math.round(typed.length * 0.16)}s`);
+assert.equal(await page.locator('#typing').inputValue(), typed, 'typing went somewhere else');
+assert.equal(await page.evaluate(() => window.lost), 0, 'the keyboard was taken');
 {
   const more = await page.locator('[role=combobox]').boundingBox();
   const [x, y] = [more.x + more.width + 27, more.y + more.height / 2];
   await page.mouse.click(x, y);
   await page.mouse.click(x, y + 52);
   const before = Date.now();
-  await card();
-  assert.ok(Date.now() - before < 3000, 'the second card was read again');
+  frame = await card();
+  assert.ok(Date.now() - before < 3000, 'the card did not open right away');
+  assert.ok((await words(frame)).includes('+2,323'));
   page.keyboard.press('Escape').catch(() => {});
-  console.log('ok second card opens right away');
+  await page.waitForTimeout(500);
 }
+console.log('ok card opens right away, and typing is left alone');
 
 // 6. Classic layout, and OG Studio's own copy on top of the new layout.
 for (const [channel, path, anchor, subs28] of [
@@ -420,7 +446,7 @@ for (const [channel, path, anchor, subs28] of [
 await pressFlex(2);
 let copy;
 while (!copy) {
-  copy = page.frames().find((f) => /explore/.test(f.url()));
+  copy = page.frames().find((f) => f !== page.mainFrame() && /tab-overview\/period-default$/.test(f.url()));
   await page.waitForTimeout(50);
 }
 await copy.waitForLoadState();

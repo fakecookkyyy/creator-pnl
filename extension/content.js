@@ -2,14 +2,18 @@
 'use strict';
 
 (() => {
-  // Pressing Flex again within this time reopens the numbers already read.
-  const FRESH = 10 * 60 * 1000;
+  const MINUTE = 60 * 1000;
+  const READ_AGAIN = 10 * MINUTE; // How old the numbers get before they are read again.
+  const TOO_OLD = 30 * MINUTE;    // Older numbers than this are never put on a card.
   const PERIODS = [['daily', 'Daily'], ['48h', 'Last 48h'], ['28d', 'Last 28 days'],
     ['month', 'This month'], ['lifetime', 'Lifetime']];
   let buttonHost = null;
   let overlay = null;
   let stats = null;
   let last = null;
+  let reading = null;
+  let failures = 0;
+  let nextTry = Date.now() + 3000; // Let your own page load first.
 
   const el = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -113,10 +117,65 @@
 
   // ---- Read, open --------------------------------------------------------
 
-  const channelId = () => location.pathname.split('/')[2];
+  // The numbers come from two hidden, freshly loaded copies of Studio. The page you
+  // are on stays where it is, and edits made to it never reach them.
+  async function readHidden() {
+    const { host, root } = shadowHost(`
+      :host { position: fixed; inset: 0; z-index: -1; opacity: 0; pointer-events: none; }
+      iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+    `);
+    // Neither the mouse nor Tab can reach the copies. quiet.js keeps them from taking the keyboard.
+    host.inert = true;
+    const open = async (url) => {
+      const frame = el('iframe');
+      frame.name = 'creator-pnl';
+      frame.src = url;
+      const loaded = new Promise((done) => frame.addEventListener('load', done, { once: true }));
+      root.append(frame);
+      await loaded;
+      // Nothing to read if YouTube sent us to a sign-in page instead.
+      if (!frame.contentDocument) throw new Error('YouTube did not open your analytics. Reload the page and try again.');
+      return createReader(frame.contentWindow);
+    };
+    try {
+      document.body.append(host);
+      const [reports, overview] = await Promise.all([
+        open(FlexReader.reportUrl()).then((reader) => reader.readReportPage()),
+        open(FlexReader.overviewUrl()).then((reader) => reader.readOverviewPage())
+      ]);
+      return FlexReader.combine(reports, overview);
+    } finally {
+      host.remove();
+    }
+  }
+
+  // Starts a read, or joins the one already running.
+  function read() {
+    const id = FlexReader.channelId();
+    if (reading?.id === id) return reading.work;
+    const work = readHidden().then((found) => {
+      failures = 0;
+      last = { id, read: found };
+      return found;
+    }, (error) => {
+      failures += 1;
+      nextTry = Date.now() + 2 * MINUTE;
+      throw error;
+    }).finally(() => { if (reading?.work === work) reading = null; });
+    reading = { id, work };
+    return work;
+  }
+
+  const age = () => (last && last.id === FlexReader.channelId() ? Date.now() - last.read.readAt : Infinity);
+
+  // Keeps the numbers ready, so the card opens right away.
+  function prepare() {
+    if (document.hidden || reading || overlay || failures >= 3 || Date.now() < nextTry) return;
+    if (FlexReader.channelId() && age() > READ_AGAIN) read().catch(() => {});
+  }
 
   function start(period) {
-    if (last && last.id === channelId() && Date.now() - last.read.readAt < FRESH) openCard(openOverlay().back, last.read, period);
+    if (age() < TOO_OLD) openCard(openOverlay().back, last.read, period);
     else run(period);
   }
 
@@ -139,7 +198,6 @@
         font: 500 14px/20px Roboto, Arial, sans-serif; background: #f1f1f1; color: #0f0f0f; }
       iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0;
         background: transparent; color-scheme: dark; }
-      iframe.hidden { opacity: 0; pointer-events: none; }
     `);
     const back = el('div', 'back');
     const box = el('div', 'box', 'Getting your numbers from YouTube…');
@@ -149,22 +207,6 @@
     overlay.host.addEventListener('contextmenu', (event) => event.preventDefault());
     document.body.append(overlay.host);
     return { back, box };
-  }
-
-  // The numbers come from a second, hidden copy of Studio, so the page you are on
-  // stays where it is. The copy is freshly loaded, so edits made to your page
-  // beforehand never reach it.
-  async function hiddenStudio(back) {
-    const frame = el('iframe', 'hidden');
-    frame.tabIndex = -1;
-    frame.setAttribute('aria-hidden', 'true');
-    frame.src = FlexReader.reportUrl();
-    const loaded = new Promise((done) => frame.addEventListener('load', done, { once: true }));
-    back.prepend(frame);
-    await loaded;
-    // Nothing to read if YouTube sent us to a sign-in page instead.
-    if (!frame.contentDocument) throw new Error('YouTube did not open your analytics. Reload the page and try again.');
-    return createReader(frame.contentWindow);
   }
 
   function openCard(back, read, period) {
@@ -179,21 +221,16 @@
   async function run(period) {
     const { back, box } = openOverlay();
     const mine = overlay;
-    const id = channelId();
     const text = el('div', '', box.textContent);
     const cancel = el('button', '', 'Cancel');
     cancel.addEventListener('click', closeOverlay);
     box.replaceChildren(text, cancel);
     try {
-      const reader = await hiddenStudio(back);
-      const read = await reader.readAll((message) => { text.textContent = message; });
-      if (overlay !== mine) return;
-      last = { id, read };
-      openCard(back, read, period);
+      const found = await read();
+      if (overlay === mine) openCard(back, found, period);
     } catch (error) {
       text.textContent = error.message;
       cancel.textContent = 'Close';
-      back.querySelector('iframe')?.remove();
     }
   }
 
@@ -206,5 +243,5 @@
   });
 
   placeButton();
-  setInterval(placeButton, 1000);
+  setInterval(() => { placeButton(); prepare(); }, 1000);
 })();

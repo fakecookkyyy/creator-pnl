@@ -26,7 +26,7 @@
 
 > Turn your YouTube stats into a card worth posting.
 >
-> Creator PnL adds a button to your YouTube Studio Overview. Pick Daily, 48h, 28 days, Monthly or Lifetime. The numbers come straight from what YouTube shows, read in the background, and your card opens.
+> Creator PnL adds a button to your YouTube Studio Overview. Pick Daily, 48h, 28 days, Monthly or Lifetime. The numbers come straight from what YouTube shows, read in the background when you open Studio, so your card opens right away.
 >
 > • Split it: all content, long-form only or Shorts only
 > • Make subs, views or revenue the big number
