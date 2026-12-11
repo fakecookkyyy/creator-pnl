@@ -183,7 +183,7 @@ const FlexReader = (() => {
 
   async function readAll(progress) {
     if (!document.documentElement.lang.startsWith('en')) {
-      throw new Error('Flex Card needs YouTube Studio to be in English for now.');
+      throw new Error('Creator PnL needs YouTube Studio to be in English for now.');
     }
     progress('Reading your daily stats…');
     const report = await waitFor(readReport, 30000, 'YouTube did not load your daily stats. Try again.');

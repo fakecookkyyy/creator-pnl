@@ -1,5 +1,7 @@
 # Chrome Web Store answers
 
+**Name:** Creator PnL: Stats Cards for YouTube Studio
+
 **Single purpose:** Creates a shareable image or video card from your YouTube Studio analytics.
 
 **Host access (`studio.youtube.com`):** Needed to add the Flex button to the Overview page and to read the stats displayed there when the user asks for a card.
@@ -12,7 +14,7 @@
 
 > Turn your YouTube stats into a card worth posting.
 >
-> Flex Card adds a button to your YouTube Studio Overview. Pick Daily, 48h, 28 days, Monthly or Lifetime. The page reloads, the numbers come straight from what YouTube shows, and your card opens.
+> Creator PnL adds a button to your YouTube Studio Overview. Pick Daily, 48h, 28 days, Monthly or Lifetime. The page reloads, the numbers come straight from what YouTube shows, and your card opens.
 >
 > • Make subs, views or revenue the big number
 > • Show or hide subscribers, views, revenue, channel name and profile picture

@@ -2,7 +2,7 @@
 'use strict';
 
 (() => {
-  const PENDING = 'flex-card-pending';
+  const PENDING = 'creator-pnl-pending';
   const PERIODS = [['daily', 'Daily'], ['48h', 'Last 48h'], ['28d', 'Last 28 days'],
     ['month', 'This month'], ['lifetime', 'Lifetime']];
   let buttonHost = null;
@@ -151,7 +151,7 @@
       if (!overlay) return;
       stats = Object.freeze({ ...read, period });
       const frame = el('iframe');
-      frame.title = 'Flex Card editor';
+      frame.title = 'Creator PnL editor';
       frame.allow = 'clipboard-write';
       frame.src = chrome.runtime.getURL('card.html');
       back.replaceChildren(frame);

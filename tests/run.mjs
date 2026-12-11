@@ -112,6 +112,14 @@ assert.ok((await words(frame)).includes('Revenue this month | +$12.34'));
 await page.screenshot({ path: join(out, 'revenue.png') });
 console.log('ok big number switches');
 
+// Every built-in background opens.
+for (const name of ['shatter', 'arrow', 'coins', 'diamond', 'crown']) {
+  await frame.locator(`.thumb[aria-label="Background: ${name}"]`).click();
+  await page.screenshot({ path: join(out, `bg-${name}.png`), clip: { x: 360, y: 56, width: 720, height: 690 } });
+}
+await frame.locator('.thumb').first().click();
+console.log('ok five backgrounds');
+
 // 3. Hide and show.
 await frame.locator('#customize-toggle').click();
 await page.screenshot({ path: join(out, 'customize.png') });

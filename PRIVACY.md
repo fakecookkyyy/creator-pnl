@@ -2,7 +2,7 @@
 
 Last updated: December 10, 2026
 
-Flex Card for YouTube Studio does not collect, send or sell any data. It has no server and no analytics.
+Creator PnL does not collect, send or sell any data. It has no server and no analytics.
 
 **What it reads.** When you press Flex and pick a period, it reads the views, subscribers, estimated revenue, channel name and profile picture shown in your YouTube Studio analytics (the Overview page and the by-day report). It uses them only to draw your card.
 

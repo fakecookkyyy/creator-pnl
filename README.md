@@ -1,4 +1,6 @@
-# Flex Card for YouTube Studio
+# Creator PnL
+
+Stats cards for YouTube Studio, inspired by trading PnL cards.
 
 Adds a **Flex** button to your YouTube Studio Overview page. Click it, pick a period, and get a shareable card with your stats over your own image or video.
 
@@ -11,7 +13,7 @@ Adds a **Flex** button to your YouTube Studio Overview page. Click it, pick a pe
 - **Five time ranges:** Daily, 48h, 28 days, Monthly, Lifetime. One refresh reads them all, then you can switch instantly.
 - **Pick the big number:** subs, views or revenue
 - **Pick what shows:** subscribers, views, revenue, channel name, profile picture
-- **Backgrounds:** built-in art, your own image (PNG, JPG, WebP, GIF), or your own video (MP4, WebM)
+- **Backgrounds:** five 3D renders made for this project (source in `art/`), your own image (PNG, JPG, WebP, GIF), or your own video (MP4, WebM)
 - **Export:** PNG, MP4 or copy to clipboard. Videos are saved without sound, up to 15 seconds. If your browser cannot record MP4, you get WebM.
 
 ## Install from source

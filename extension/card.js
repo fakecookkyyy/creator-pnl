@@ -60,7 +60,7 @@
 
   // ---- Saved choices (never the numbers) ---------------------------------
 
-  const settings = { mode: 'image', image: 'play', video: 'play', color: '', dim: 35, hero: 'subs', quality: '1',
+  const settings = { mode: 'image', image: 'shatter', video: 'shatter', color: '', dim: 35, hero: 'subs', quality: '1',
     show: { subs: true, views: true, revenue: true, name: true, avatar: true } };
   try {
     const saved = JSON.parse(localStorage.getItem('settings')) || {};
@@ -75,7 +75,7 @@
 
   function store(mode, action) {
     return new Promise((resolve, reject) => {
-      const open = indexedDB.open('flex-card', 1);
+      const open = indexedDB.open('creator-pnl', 1);
       open.onupgradeneeded = () => open.result.createObjectStore('uploads');
       open.onerror = () => reject(open.error);
       open.onsuccess = () => {
@@ -90,6 +90,7 @@
   // ---- Backgrounds -------------------------------------------------------
 
   const uploads = { image: null, video: null };
+  await FlexArt.ready;
 
   function loadMedia(kind, blob) {
     return new Promise((resolve, reject) => {
@@ -136,7 +137,7 @@
   const choice = () => {
     const picked = settings[settings.mode];
     if (picked === 'upload' && uploads[settings.mode]) return 'upload';
-    return Object.hasOwn(FlexArt, picked) ? picked : 'play';
+    return Object.hasOwn(FlexArt, picked) ? picked : 'shatter';
   };
   const color = () => (Object.hasOwn(COLORS, settings.color) ? settings.color : GREEN);
 
@@ -210,7 +211,7 @@
     ctx.beginPath();
     for (const [x, y] of [[96, 52], [60, 104], [90, 104], [78, 144], [122, 88], [92, 88]]) ctx.lineTo(x, y);
     ctx.fill();
-    text('FLEX', w - left, 96, 72, 500, '#fff', 'right');
+    text('Creator PnL', w - left, 96, 62, 600, '#fff', 'right');
 
     const main = hero();
     if (main) {
@@ -385,7 +386,7 @@
   function saveFile(blob, extension) {
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `flex-card-${period}.${extension}`;
+    link.download = `creator-pnl-${period}.${extension}`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
   }
