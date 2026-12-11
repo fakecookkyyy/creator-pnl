@@ -5,9 +5,10 @@
 // from YouTube's own reports in Advanced mode.
 // It only looks at the page and presses YouTube's own buttons. It never touches
 // cookies, tokens or YouTube's private API.
+// It can read the page you are on, or a hidden copy of Studio in a frame.
 'use strict';
 
-const FlexReader = (() => {
+const createReader = ({ document, location }) => {
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
     'August', 'September', 'October', 'November', 'December'];
   const VALUE = /^[+\-−]?\s?[^\d\s.,+\-−]{0,4}\s?\d[\d.,]*\s?[KMB]?$/;
@@ -411,4 +412,6 @@ const FlexReader = (() => {
   }
 
   return Object.freeze({ isOverview, isReport, isClassic, reportUrl, menuChip, readAll });
-})();
+};
+
+const FlexReader = createReader(window);

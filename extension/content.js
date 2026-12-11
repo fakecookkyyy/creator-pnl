@@ -2,12 +2,14 @@
 'use strict';
 
 (() => {
-  const PENDING = 'creator-pnl-pending';
+  // Pressing Flex again within this time reopens the numbers already read.
+  const FRESH = 10 * 60 * 1000;
   const PERIODS = [['daily', 'Daily'], ['48h', 'Last 48h'], ['28d', 'Last 28 days'],
     ['month', 'This month'], ['lifetime', 'Lifetime']];
   let buttonHost = null;
   let overlay = null;
   let stats = null;
+  let last = null;
 
   const el = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -63,7 +65,7 @@
     for (const [period, label] of PERIODS) {
       const item = el('button', '', label);
       item.setAttribute('role', 'menuitem');
-      item.addEventListener('click', () => start(period));
+      item.addEventListener('click', () => { toggle(false); start(period); });
       menu.append(item);
     }
     button.addEventListener('click', () => toggle(menu.hidden));
@@ -109,25 +111,13 @@
     else spot.node.after(buttonHost);
   }
 
-  // ---- Refresh, read, open -----------------------------------------------
+  // ---- Read, open --------------------------------------------------------
 
-  // Every card starts with a fresh page load, so edits made to the page
-  // beforehand are gone before any number is read.
+  const channelId = () => location.pathname.split('/')[2];
+
   function start(period) {
-    sessionStorage.setItem(PENDING, JSON.stringify({ period, at: Date.now() }));
-    location.assign(FlexReader.reportUrl());
-  }
-
-  function takePending() {
-    const raw = sessionStorage.getItem(PENDING);
-    sessionStorage.removeItem(PENDING);
-    try {
-      const { period, at } = JSON.parse(raw);
-      const known = PERIODS.some(([id]) => id === period);
-      return known && Date.now() - at < 60000 ? period : null;
-    } catch {
-      return null;
-    }
+    if (last && last.id === channelId() && Date.now() - last.read.readAt < FRESH) openCard(openOverlay().back, last.read, period);
+    else run(period);
   }
 
   function closeOverlay() {
@@ -149,6 +139,7 @@
         font: 500 14px/20px Roboto, Arial, sans-serif; background: #f1f1f1; color: #0f0f0f; }
       iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0;
         background: transparent; color-scheme: dark; }
+      iframe.hidden { opacity: 0; pointer-events: none; }
     `);
     const back = el('div', 'back');
     const box = el('div', 'box', 'Getting your numbers from YouTube…');
@@ -160,22 +151,49 @@
     return { back, box };
   }
 
+  // The numbers come from a second, hidden copy of Studio, so the page you are on
+  // stays where it is. The copy is freshly loaded, so edits made to your page
+  // beforehand never reach it.
+  async function hiddenStudio(back) {
+    const frame = el('iframe', 'hidden');
+    frame.tabIndex = -1;
+    frame.setAttribute('aria-hidden', 'true');
+    frame.src = FlexReader.reportUrl();
+    const loaded = new Promise((done) => frame.addEventListener('load', done, { once: true }));
+    back.prepend(frame);
+    await loaded;
+    // Nothing to read if YouTube sent us to a sign-in page instead.
+    if (!frame.contentDocument) throw new Error('YouTube did not open your analytics. Reload the page and try again.');
+    return createReader(frame.contentWindow);
+  }
+
+  function openCard(back, read, period) {
+    stats = Object.freeze({ ...read, period });
+    const frame = el('iframe');
+    frame.title = 'Creator PnL editor';
+    frame.allow = 'clipboard-write; autoplay';
+    frame.src = chrome.runtime.getURL('card.html');
+    back.replaceChildren(frame);
+  }
+
   async function run(period) {
     const { back, box } = openOverlay();
+    const mine = overlay;
+    const id = channelId();
+    const text = el('div', '', box.textContent);
+    const cancel = el('button', '', 'Cancel');
+    cancel.addEventListener('click', closeOverlay);
+    box.replaceChildren(text, cancel);
     try {
-      const read = await FlexReader.readAll((text) => { box.textContent = text; });
-      if (!overlay) return;
-      stats = Object.freeze({ ...read, period });
-      const frame = el('iframe');
-      frame.title = 'Creator PnL editor';
-      frame.allow = 'clipboard-write; autoplay';
-      frame.src = chrome.runtime.getURL('card.html');
-      back.replaceChildren(frame);
+      const reader = await hiddenStudio(back);
+      const read = await reader.readAll((message) => { text.textContent = message; });
+      if (overlay !== mine) return;
+      last = { id, read };
+      openCard(back, read, period);
     } catch (error) {
-      const close = el('button', '', 'Close');
-      close.addEventListener('click', closeOverlay);
-      box.textContent = error.message;
-      box.append(el('br'), close);
+      text.textContent = error.message;
+      cancel.textContent = 'Close';
+      back.querySelector('iframe')?.remove();
     }
   }
 
@@ -184,11 +202,9 @@
     if (sender.id !== chrome.runtime.id) return;
     if (message?.type === 'get-stats') reply(stats);
     if (message?.type === 'close') closeOverlay();
-    if (message?.type === 'refresh' && PERIODS.some(([id]) => id === message.period)) start(message.period);
+    if (message?.type === 'refresh' && PERIODS.some(([id]) => id === message.period)) run(message.period);
   });
 
-  const pending = takePending();
-  if (pending && FlexReader.isReport()) run(pending);
   placeButton();
   setInterval(placeButton, 1000);
 })();

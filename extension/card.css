@@ -46,7 +46,7 @@ button.icon { width: 34px; padding: 0; }
 #card.movable:active { cursor: grabbing; }
 
 #brand { display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 700; white-space: nowrap; }
-#brand img { width: 24px; height: 24px; }
+#brand svg { width: 15px; height: 21px; fill: #fff; }
 #status { position: absolute; bottom: 14px; left: 50%; max-width: calc(100% - 28px); margin: 0; padding: 8px 16px; transform: translateX(-50%); border-radius: 18px; background: #000000e0; box-shadow: 0 0 0 1px #ffffff2e; color: #fff; text-align: center; pointer-events: none; }
 #status:empty { opacity: 0; }
 #player { display: flex; align-items: center; gap: 10px; height: 34px; margin-top: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }

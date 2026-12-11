@@ -10,7 +10,7 @@ Adds a **Flex** button to your YouTube Studio Overview page. Click it, pick a pe
 
 ## What it does
 
-- **Five time ranges:** Daily, 48h, 28 days, Monthly, Lifetime. One refresh reads them all, then you can switch instantly.
+- **Five time ranges:** Daily, 48h, 28 days, Monthly, Lifetime. One read in the background gets them all, then you can switch instantly. Your page stays where it is.
 - **All, Long-form or Shorts:** each has its own views, subs and revenue for every time range
 - **Pick the big number:** subs, views or revenue
 - **Pick what shows:** subscribers, views, revenue, channel name, profile picture
@@ -31,7 +31,7 @@ Adds a **Flex** button to your YouTube Studio Overview page. Click it, pick a pe
 
 The extension makes faking harder, but cannot rule it out:
 
-- Every card starts with a fresh page load, so edits made to the page beforehand are gone before any number is read.
+- The numbers are read from a hidden, freshly loaded copy of Studio, so edits made to the page you are on never reach it.
 - The 28-day views and subscribers are read from two places in YouTube Studio. If they disagree, no card is made. Other numbers are not cross-checked.
 - There is no field for typing or changing a number.
 - The real card is drawn on a hidden canvas, so painting over the preview with Inspect does not change what you copy or download. Right-click is off in the editor.

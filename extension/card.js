@@ -144,9 +144,8 @@
     } catch { /* no saved upload */ }
   }
 
-  const logo = new Image();
-  logo.src = 'icons/logo.png';
-  await logo.decode();
+  // The split bolt from the logo, 72 wide and 100 tall.
+  const BOLT = new Path2D('M48 0 0 56h26l34-18h-19zM72 40 24 100l9-38z');
   const avatar = await new Promise((resolve) => {
     if (!/^https:\/\/yt3\.(ggpht|googleusercontent)\.com\//.test(stats.avatar)) return resolve(null);
     const img = new Image();
@@ -258,7 +257,11 @@
     const left = right ? w - margin - boxWidth : margin;
 
     // The logo sits above the numbers and the name on the other side.
-    ctx.drawImage(logo, right ? w - margin - 92 : margin, 50, 92, 92);
+    ctx.save();
+    ctx.translate(right ? w - margin - 72 : margin, 46);
+    ctx.fillStyle = color('text');
+    ctx.fill(BOLT);
+    ctx.restore();
     text('Creator PnL', right ? margin : w - margin, 96, 62, 600, color('text'), right ? 'left' : 'right');
 
     const main = hero();

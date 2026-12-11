@@ -34,6 +34,9 @@ await context.route(/^https?:/, (route) => {
 const URL_ = 'https://studio.youtube.com/channel/UCtest/analytics/hub_overview';
 const page = await context.newPage();
 const problems = [];
+// The page you are on has to stay put while the numbers are read.
+const moves = [];
+page.on('framenavigated', (f) => f === page.mainFrame() && /explore/.test(f.url()) && moves.push(f.url()));
 page.on('pageerror', (e) => problems.push(e.message));
 // Chromium logs this one when an uploaded video's color range settles. The saved MP4 is fine.
 const harmless = /the codec description is not supposed to change/;
@@ -64,7 +67,7 @@ async function pressFlex(index) {
   await page.mouse.click(x, y);
   await page.waitForTimeout(150);
   if (index === 0) await page.screenshot({ path: join(out, 'menu.png') });
-  // Someone edits the page before pressing Flex: the fresh load must wipe it.
+  // Someone edits the page before pressing Flex: the hidden copy must not have it.
   await page.evaluate(fake);
   await page.mouse.click(x, y + 16 + 8 + 8 + 20 + index * 40);
 }
@@ -377,6 +380,19 @@ frame.locator('#close').click().catch(() => {});
 await page.waitForTimeout(1000);
 assert.equal(page.frames().length, 1, 'the X should close the card');
 
+// Pressing Flex again soon opens the same numbers right away.
+{
+  const more = await page.locator('[role=combobox]').boundingBox();
+  const [x, y] = [more.x + more.width + 27, more.y + more.height / 2];
+  await page.mouse.click(x, y);
+  await page.mouse.click(x, y + 52);
+  const before = Date.now();
+  await card();
+  assert.ok(Date.now() - before < 3000, 'the second card was read again');
+  page.keyboard.press('Escape').catch(() => {});
+  console.log('ok second card opens right away');
+}
+
 // 6. Classic layout, and OG Studio's own copy on top of the new layout.
 for (const [channel, path, anchor, subs28] of [
   ['UCclassic', 'tab-overview/period-default', 'yta-key-metric-card', '+33.8K subs'],
@@ -402,14 +418,20 @@ for (const [channel, path, anchor, subs28] of [
 
 // 7. Editing the numbers while they are being read gets refused.
 await pressFlex(2);
-await page.waitForURL(/explore/);
-await page.evaluate((code) => { setInterval(`(${code})()`, 50); }, fake.toString());
+let copy;
+while (!copy) {
+  copy = page.frames().find((f) => /explore/.test(f.url()));
+  await page.waitForTimeout(50);
+}
+await copy.waitForLoadState();
+await copy.evaluate((code) => { setInterval(`(${code})()`, 50); }, fake.toString());
 // Longer than a whole normal read, so a card would be open by now.
 await page.waitForTimeout(40000);
 await page.screenshot({ path: join(out, 'refused.png') });
 assert.equal(page.frames().length, 1, 'a card opened with edited numbers');
 console.log('ok numbers edited mid-read are refused');
 
+assert.deepEqual(moves, [], 'the page itself opened Advanced mode');
 assert.deepEqual(outside, [], 'the extension contacted another site');
 assert.deepEqual(problems, []);
 console.log('ok no outside requests, no errors');
