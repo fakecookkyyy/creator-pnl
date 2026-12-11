@@ -13,7 +13,12 @@
   let last = null;
   let reading = null;
   let failures = 0;
-  let nextTry = Date.now() + 3000; // Let your own page load first.
+  let nextTry = Date.now() + 1000; // Let your own page load first.
+  // How many hidden pages load at once: two, or all of them once you press Flex.
+  const QUIET = 2;
+  let slots = QUIET;
+  let busy = 0;
+  const waiting = [];
 
   const el = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -117,7 +122,23 @@
 
   // ---- Read, open --------------------------------------------------------
 
-  // The numbers come from two hidden, freshly loaded copies of Studio. The page you
+  async function turn(work) {
+    while (busy >= slots) await new Promise((go) => waiting.push(go));
+    busy += 1;
+    try {
+      return await work();
+    } finally {
+      busy -= 1;
+      waiting.shift()?.();
+    }
+  }
+
+  function hurry() {
+    slots = Infinity;
+    waiting.splice(0).forEach((go) => go());
+  }
+
+  // The numbers come from hidden, freshly loaded copies of Studio. The page you
   // are on stays where it is, and edits made to it never reach them.
   async function readHidden() {
     const { host, root } = shadowHost(`
@@ -126,24 +147,34 @@
     `);
     // Neither the mouse nor Tab can reach the copies. quiet.js keeps them from taking the keyboard.
     host.inert = true;
-    const open = async (url) => {
+    const visit = (url, look) => turn(async () => {
       const frame = el('iframe');
       frame.name = 'creator-pnl';
       frame.src = url;
       const loaded = new Promise((done) => frame.addEventListener('load', done, { once: true }));
       root.append(frame);
-      await loaded;
-      // Nothing to read if YouTube sent us to a sign-in page instead.
-      if (!frame.contentDocument) throw new Error('YouTube did not open your analytics. Reload the page and try again.');
-      return createReader(frame.contentWindow);
-    };
+      try {
+        await loaded;
+        // Nothing to read if YouTube sent us to a sign-in page instead.
+        if (!frame.contentDocument) throw new Error('YouTube did not open your analytics. Reload the page and try again.');
+        return await look(createReader(frame.contentWindow));
+      } finally {
+        frame.remove();
+      }
+    });
+    const report = (period, days) => visit(FlexReader.reportUrl(period, days), (reader) => reader.readReportPage(period, days));
+    // A period YouTube does not offer (such as a month that just began) is left out.
+    const extra = (work) => FlexReader.optional(() => work);
     try {
       document.body.append(host);
-      const [reports, overview] = await Promise.all([
-        open(FlexReader.reportUrl()).then((reader) => reader.readReportPage()),
-        open(FlexReader.overviewUrl()).then((reader) => reader.readOverviewPage())
+      const days28 = report('28d');
+      // The last day with numbers is only known once the 28-day report is in.
+      const byDay = (period) => days28.then(({ days }) => (days ? report(period, days) : null));
+      const [first, overview, month, lifetime, daily, two] = await Promise.all([
+        days28, visit(FlexReader.overviewUrl(), (reader) => reader.readOverviewPage()),
+        extra(report('month')), extra(report('lifetime')), extra(byDay('daily')), extra(byDay('48h'))
       ]);
-      return FlexReader.combine(reports, overview);
+      return FlexReader.combine({ '28d': first, daily, '48h': two, month, lifetime }, overview);
     } finally {
       host.remove();
     }
@@ -161,7 +192,11 @@
       failures += 1;
       nextTry = Date.now() + 2 * MINUTE;
       throw error;
-    }).finally(() => { if (reading?.work === work) reading = null; });
+    }).finally(() => {
+      if (reading?.work !== work) return;
+      reading = null;
+      slots = QUIET;
+    });
     reading = { id, work };
     return work;
   }
@@ -226,7 +261,9 @@
     cancel.addEventListener('click', closeOverlay);
     box.replaceChildren(text, cancel);
     try {
-      const found = await read();
+      const reads = read();
+      hurry();
+      const found = await reads;
       if (overlay === mine) openCard(back, found, period);
     } catch (error) {
       text.textContent = error.message;

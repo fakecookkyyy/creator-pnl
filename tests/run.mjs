@@ -91,7 +91,9 @@ async function words(frame) {
 
 // 1. The menu opens the right period, and every time button shows its own numbers.
 await pressFlex(0);
+const pressed = Date.now();
 let frame = await card();
+console.log(`ok Flex before the numbers are ready took ${Math.round((Date.now() - pressed) / 100) / 10}s`);
 assert.ok((await words(frame)).includes('Daily subscribers | +2,323 subs'), 'menu should open Daily');
 await page.screenshot({ path: join(out, 'daily.png') });
 const expected = {
