@@ -105,9 +105,10 @@ let frame = await card();
 console.log(`ok Flex before the numbers are ready took ${Math.round((Date.now() - pressed) / 100) / 10}s`);
 assert.ok((await words(frame)).includes('Daily subscribers | +2,323 subs'), 'menu should open Daily');
 await page.screenshot({ path: join(out, 'daily.png') });
+const dayName = (back) => new Date(Date.now() - 864e5 * back).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const expected = {
-  Daily: ['Daily subscribers', '+2,323 subs', '+773,313', '+$1.50'],
-  '48h': ['Subscribers last 2 days', '+4,754 subs', 'Views (48h)', '+1,461,268', '+$3.75'],
+  Daily: ['Daily subscribers', '+2,323 subs', '+773,313', `Revenue (${dayName(2)}) | +$1.50`],
+  '48h': ['Subscribers last 48h', '+4,754 subs', 'Views |', '+1,461,268', '+$3.75'],
   '28 days': ['Subscribers last 28 days', '+34K subs', '+19.7M', '+$12.34'],
   Monthly: ['Subscribers this month', '+19K subs', '+7.9M', '+$12.34'],
   Lifetime: ['Lifetime subscribers', '+36,001 subs', '+24.1M', '+$1.2K']
@@ -124,9 +125,9 @@ for (const [label, wants] of Object.entries(expected)) {
 
 // Shorts and long-form each have their own numbers for every period.
 const split = {
-  Shorts: { Daily: ['Daily Shorts subscribers', '+2,300 subs', '+773,000', '+$1.20'], '48h': ['Shorts subscribers last 2 days', 'Views (2 days)', '+1,742,000'],
+  Shorts: { Daily: ['Daily Shorts subscribers', '+2,300 subs', '+773,000', '+$1.20'], '48h': ['Shorts subscribers last 48h', '+1,742,000', '+$3.00'],
     '28 days': ['Shorts subscribers last 28 days', '+19,014,569'], Monthly: ['Shorts subscribers this month', '+7,900,000'], Lifetime: ['Lifetime Shorts subscribers', '+30,000 subs', '+20,000,000'] },
-  'Long-form': { Daily: ['Daily long-form subscribers', '+23 subs', '+313'], '48h': ['Long-form subscribers last 2 days', '+1,678'],
+  'Long-form': { Daily: ['Daily long-form subscribers', '+23 subs', '+313'], '48h': ['Long-form subscribers last 48h', '+1,678', '+$0.75'],
     '28 days': ['+700,705', '+$2.34'], Monthly: ['+898 subs', '+31,175'], Lifetime: ['Lifetime long-form subscribers', '+4,100,000', '+$1,000.00'] }
 };
 for (const [kind, periods] of Object.entries(split)) {
@@ -180,6 +181,14 @@ await frame.locator('#count').click();
 await frame.locator('#customize-close').click();
 await press(frame, '#periods', 'Monthly');
 await press(frame, '#hero', 'Revenue');
+await press(frame, '#periods', 'Daily');
+{
+  // Revenue as the big number: the card's date is the day that revenue is from.
+  const seen = await words(frame);
+  assert.ok(seen.includes('Daily revenue | +$1.50') && seen.includes(`Studio · ${dayName(2)},`) && seen.includes(`Views (${dayName(1)}) | +773,313`), seen);
+  await page.screenshot({ path: join(out, 'daily-revenue.png') });
+}
+await press(frame, '#periods', 'Monthly');
 console.log('ok big number switches');
 
 // Every built-in background opens.
@@ -480,6 +489,8 @@ for (const [channel, path, anchor, subs28] of [
     const seen = await words(frame);
     assert.ok(seen.includes(want), `${channel} ${label}: missing ${want} in ${seen}`);
   }
+  await press(frame, '#periods', 'Daily');
+  assert.ok((await words(frame)).includes(channel === 'UCclassic' ? '+$9.50' : '+$1.50'), `${channel}: wrong daily revenue`);
   console.log('ok works on', channel);
 }
 

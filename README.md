@@ -42,7 +42,8 @@ No browser extension can fully block Inspect. Someone determined can still edit 
 
 - YouTube Studio must be in English.
 - Daily is the last full day YouTube has finished counting, not today.
-- YouTube only gives 48-hour numbers for views. On the 48h card, subs and revenue are the last two full days, and are labeled that way.
+- YouTube only gives live 48-hour numbers for views. On the 48h card, subs and revenue are the last two full days.
+- YouTube has revenue about a day later than views. Daily and 48h revenue use the latest days that have it, and the Daily card shows the date.
 - Long-form is what YouTube calls "Videos". Live streams and posts count only in All. Shorts and long-form subs can add up to more than All, because YouTube files most unsubscribes under "Other".
 - On Shorts and Long-form cards, Lifetime subs are the subs gained from that type, and 48h views are the last two full days.
 - YouTube Studio uses 28 days, not 30, so the card does too.

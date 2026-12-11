@@ -50,7 +50,8 @@
         const from = source?.[key];
         if (!from) continue;
         periods[key] = Object.freeze({ subs: text(from.subs, 20), views: text(from.views, 20),
-          revenue: text(from.revenue, 20), date: text(from.date, 20) });
+          revenue: text(from.revenue, 20), date: text(from.date, 20),
+          revenueDate: text(from.revenueDate, 20) });
       }
       return Object.freeze(periods);
     };
@@ -198,9 +199,8 @@
   const isZero = (value) => !/[1-9]/.test(value);
   const plus = (value) => (isLoss(value) || isZero(value) || value.startsWith('+') ? value : `+${value}`);
 
-  // YouTube has live 48-hour numbers only for all views together. The rest are the
-  // last two full days, so the card says so.
-  const twoDays = (key) => period === '48h' && (key !== 'views' || kind !== 'all');
+  // The day a number on the Daily card is from. Revenue can be a day older than the rest.
+  const dayOf = (key) => (key === 'revenue' && now().revenueDate) || now().date || stats.all.daily.date;
 
   function title(key) {
     const name = STATS[key].toLowerCase();
@@ -208,7 +208,7 @@
     const Unit = unit[0].toUpperCase() + unit.slice(1);
     return {
       daily: `Daily ${unit}`,
-      '48h': twoDays(key) ? `${Unit} last 2 days` : `${Unit} last 48h`,
+      '48h': `${Unit} last 48h`,
       '28d': `${Unit} last 28 days`,
       month: `${Unit} this month`,
       lifetime: `Lifetime ${unit}`
@@ -308,7 +308,8 @@
     }
 
     const rows = visible().filter((key) => key !== main).map((key) => {
-      const note = twoDays(key) ? ' (2 days)' : period === '48h' ? ' (48h)' : '';
+      // Say it when this number is from another day than the big one.
+      const note = period === 'daily' && dayOf(key) !== dayOf(main) ? ` (${dayOf(key).split(',')[0]})` : '';
       return [STATS[key] + note, plus(now()[key]), isLoss(now()[key]) ? lost : accent];
     });
     rows.forEach(([name, value, fill], i) => {
@@ -325,7 +326,7 @@
     if (settings.show.name && stats.name) text(stats.name, x, 798, 68, 500, color('text'), 'left',
       Math.min(900, w - margin - left) - (x - left));
     const when = new Date(stats.readAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
-    const source = period === 'daily' ? `From YouTube Studio · ${stats.all.daily.date}` : `From YouTube Studio · ${when}`;
+    const source = period === 'daily' ? `From YouTube Studio · ${dayOf(main)}` : `From YouTube Studio · ${when}`;
     text(source, left, 882, 34, 500, color('text'), 'left', w - margin - left);
 
     if ($('card').width !== w) $('card').width = w;

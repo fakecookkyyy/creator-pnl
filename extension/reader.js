@@ -218,14 +218,14 @@ const createReader = ({ document, location }, step = () => {}) => {
     return picker ? leafTexts(picker) : [];
   };
 
-  // "Nov 12 – Dec 9, 2026" -> the last day, and the day before it.
+  // "Nov 12 – Dec 9, 2026" -> the last day, and the four days before it.
   function lastDays() {
     const text = reportDates().find((line) => /\d, \d{4}$/.test(line));
     const month = text?.match(/[A-Z][a-z]{2}/g)?.at(-1);
     const [, day, year] = /(\d{1,2}), (\d{4})$/.exec(text || '') || [];
     const index = MONTHS.findIndex((name) => name.startsWith(month));
     if (!year || index < 0) return null;
-    return [0, 1].map((back) => new Date(Number(year), index, Number(day) - back)
+    return [0, 1, 2, 3, 4].map((back) => new Date(Number(year), index, Number(day) - back)
       .toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }));
   }
 
@@ -271,6 +271,20 @@ const createReader = ({ document, location }, step = () => {}) => {
     picker.querySelector('#apply-button').click();
   }
 
+  const oneDay = (day) => optional(() => nextReport(() => pickDates(day, day), () => reportDates().includes(day)));
+  const twoDays = (first, last) => optional(() => nextReport(() => pickDates(first, last)));
+
+  // YouTube has revenue about a day later than views. When the last day has none yet,
+  // this finds the latest day that does, and the two days that end on it.
+  async function lateRevenue(days) {
+    for (const back of [1, 2, 3]) {
+      const daily = await oneDay(days[back]);
+      if (!daily) return null;
+      if (daily.total.revenue) return { date: days[back], daily, '48h': await twoDays(days[back + 1], days[back]) };
+    }
+    return null;
+  }
+
   // Reads every period in the report. One that does not load is left out.
   async function readReports(days28) {
     const reports = { '28d': days28 };
@@ -281,10 +295,16 @@ const createReader = ({ document, location }, step = () => {}) => {
       step();
     } else {
       const [last, previous] = days;
-      reports.daily = await optional(() => nextReport(() => pickDates(last, last), () => reportDates().includes(last)));
+      reports.daily = await oneDay(last);
       if (reports.daily) reports.daily.date = last;
       step();
-      reports['48h'] = await optional(() => nextReport(() => pickDates(previous, last)));
+      reports['48h'] = await twoDays(previous, last);
+      if (reports.daily && !reports.daily.total.revenue && toNumber(days28.total.revenue)) {
+        const late = await lateRevenue(days);
+        for (const period of ['daily', '48h']) {
+          if (reports[period]) useRevenue(reports[period], late?.[period], late?.date);
+        }
+      }
       step();
     }
     reports.month = await optional(() => nextReport(() => openDates('current_month')));
@@ -301,6 +321,16 @@ const createReader = ({ document, location }, step = () => {}) => {
 
   // The rows of a report have to add up to its total.
   const addsUp = (report) => ['views', 'subs'].every((key) => close(toNumber(report.total[key]), report.sum[key]));
+
+  // Puts the revenue of an earlier day in a report. Without one there is no revenue,
+  // because a range that includes a day without it would be too low.
+  function useRevenue(report, from, date) {
+    const good = from && addsUp(from) ? from : null;
+    for (const key of ['total', ...Object.keys(TYPES)]) {
+      if (report[key]) report[key].revenue = good?.[key]?.revenue || null;
+    }
+    if (good) report.revenueDate = date;
+  }
 
   // The report and Overview are two separate views of the same 28 days.
   // If they disagree, something changed a number on the page.
@@ -400,12 +430,14 @@ const createReader = ({ document, location }, step = () => {}) => {
     for (const [period, found] of Object.entries(reports)) {
       const expected = overview[period];
       if (!found || !addsUp(found) || (expected && !close(toNumber(found.total.views), toNumber(expected.views)))) continue;
-      for (const type of Object.keys(TYPES)) split[type][period] = found[type];
+      for (const type of Object.keys(TYPES)) {
+        split[type][period] = found[type] && { ...found[type], date: found.date, revenueDate: found.revenueDate };
+      }
     }
     const { daily, '48h': two } = reports;
     return {
       periods: {
-        daily: daily && addsUp(daily) ? { ...daily.total, date: daily.date } : null,
+        daily: daily && addsUp(daily) ? { ...daily.total, date: daily.date, revenueDate: daily.revenueDate } : null,
         // Overview has 48-hour views only, so subs and revenue use the last two full days.
         '48h': { views: views48, subs: two?.total.subs, revenue: two?.total.revenue },
         '28d': days28,
