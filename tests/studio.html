@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><title>Mock Studio</title>
 <style>body{background:#0f0f0f;color:#f1f1f1;font:14px Roboto,Arial;margin:40px}.ytChipBarViewModelChipBarScrollContainer{display:flex;gap:8px}.ytChipShapeChip{background:#272727;padding:6px 12px;border-radius:8px}button{all:unset;cursor:pointer}yt-card-view-model{display:block;border:1px solid #333;border-radius:12px;padding:16px;margin:12px 0;width:600px}#menu{background:#282828;width:140px}</style>
 <ytcp-navigation-drawer><img class="thumbnail image-thumbnail" alt="Test Channel" src="https://yt3.ggpht.com/mock=s176" width="60"></ytcp-navigation-drawer>
-<div id="app"></div>
+<main id="main"><div class="all-pages"><div id="app"></div></div></main>
 <script>
 // Same element names and roles as the real Overview page. Numbers arrive late on purpose.
 const now=new Date(),M=now.toLocaleString('en-US',{month:'long'}),m=M.slice(0,3),y=now.getFullYear();
@@ -17,6 +17,17 @@ const ROWS=[[773313,2323,1.5],[970365,2431,2.25]];for(let i=2;i<28;i++)ROWS.push
 function report(){const row=(c,d,v)=>`<yta-explore-table-row class="${c}"><div><span>${d}</span></div>${v.map(x=>`<div class="metric-column"><div class="value">${x}</div><div class="formatted-percentage">3.9%</div></div>`).join('')}</yta-explore-table-row>`;
 const day=i=>new Date(now-864e5*(i+1)).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
 app.innerHTML='<yta-explore-page><div id="icon-buttons-right"><ytcp-icon-button aria-label="Send Feedback">?</ytcp-icon-button><ytcp-icon-button id="close-button">X</ytcp-icon-button></div>'+['Views','Subscribers','Estimated revenue'].map(t=>`<yta-explore-table-header-cell><div id="header-title">${t}</div></yta-explore-table-header-cell>`).join('')+row('total-row','Total',['19,712,347','33,823','$12.34'])+ROWS.map((r,i)=>row('breakdown-row',day(i),[r[0].toLocaleString(),r[1].toLocaleString(),'$'+r[2].toFixed(2)])).join('')+'</yta-explore-page>';
-document.querySelector('#close-button').onclick=()=>{history.pushState({},'',location.pathname.replace(/analytics.*/,'analytics/hub_overview'));app.innerHTML='';setTimeout(draw,600)}}
-setTimeout(location.pathname.endsWith('/explore')?report:draw,800);
+document.querySelector('#close-button').onclick=()=>{history.pushState({},'',location.pathname.replace(/analytics.*/,MODE==='classic'?'analytics/tab-overview/period-default':'analytics/hub_overview'));app.innerHTML='';setTimeout(overview,600)}}
+// The classic layout (what OG Studio turns back on), and OG Studio's own copy of it.
+const MODE=location.pathname.includes('UCclassic')?'classic':location.pathname.includes('UCrebuilt')?'rebuilt':'new';
+const RANGE={'Last 28 days':['19.7M','+33.8K','$12.34','Nov 12 – Dec 9, 2020'],[M]:['7.9M','+16.9K','$12.34',`${m} 1 – 9, ${y}`],'Lifetime':['24.1M','+35.2K','$1.2K','Jan 5, 2020 – Dec 9, 2020']};
+let cl='Last 28 days',cs=cl,copen=false;
+function classic(){const d=RANGE[cs],tab=(i,t,v)=>`<tp-yt-paper-item id="${i}-tab"><div>${t}</div><div id="metric-total">${v}</div><div>&gt;999% more than previous</div></tp-yt-paper-item>`;
+app.innerHTML=`<yta-time-picker><ytcp-dropdown-trigger><div class="label-text">${RANGE[cl][3]}</div><span>${cl}</span></ytcp-dropdown-trigger></yta-time-picker>${copen?`<div id="menu">${[['4_weeks','Last 28 days'],['lifetime','Lifetime'],['current_month',M]].map(([i,t])=>`<tp-yt-paper-item test-id="${i}">${t}</tp-yt-paper-item>`).join('')}</div>`:''}<h2 style="text-align:center;width:850px;margin:60px 0 24px">Your channel got 19,712,347 views in the last 28 days</h2><div style="width:883px"><yta-key-metric-card style="display:flex;gap:30px;margin:12px;border:1px solid #333;border-radius:12px;padding:16px">${tab('EXTERNAL_VIEWS','Views',d[0])}${tab('SUBSCRIBERS_NET_CHANGE','Subscribers',d[1])}${tab('TOTAL_ESTIMATED_EARNINGS','Estimated revenue',d[2])}</yta-key-metric-card></div><yta-latest-activity-card><div class="metric-container"><div class="metric-value">36,001</div><div>Subscribers</div></div><div class="metric-container"><div class="metric-value">1,461,268</div><span>Views · Last 48 hours</span></div></yta-latest-activity-card>`;
+app.querySelector('ytcp-dropdown-trigger').onclick=()=>{copen=true;classic()};
+app.querySelectorAll('[test-id]').forEach(i=>i.onclick=()=>{cl=i.textContent;copen=false;classic();setTimeout(()=>{cs=cl;classic()},2500)})}
+if(MODE==='rebuilt'){const st=document.createElement('style');st.textContent='html.og-active main#main > .all-pages { display: none !important; }';document.head.append(st);
+setInterval(()=>{const on=location.pathname.endsWith('hub_overview');document.documentElement.classList.toggle('og-active',on);let r=document.getElementById('og-root');if(on&&!r){r=document.createElement('div');r.id='og-root';r.innerHTML='<div class="og-an" style="width:883px"><h2 style="text-align:center;margin:0;padding:18px 63px 16px">Your channel got 19,712,347 views</h2><div class="og-card og-keycard" style="margin:24px 12px 12px;height:120px;border:1px solid #333">copy</div></div>';document.querySelector('main').append(r)}else if(!on&&r)r.remove()},300)}
+const overview=MODE==='classic'?classic:draw;
+setTimeout(location.pathname.endsWith('/explore')?report:overview,800);
 </script></html>

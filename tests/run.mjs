@@ -187,7 +187,29 @@ page.keyboard.press('Escape').catch(() => {});
 await page.waitForTimeout(1000);
 assert.equal(page.frames().length, 1, 'Escape should close the card');
 
-// 6. Editing the numbers while they are being read gets refused.
+// 6. Classic layout, and OG Studio's own copy on top of the new layout.
+for (const [channel, path, anchor, subs28] of [
+  ['UCclassic', 'tab-overview/period-default', 'yta-key-metric-card', '+33.8K subs'],
+  ['UCrebuilt', 'hub_overview', '.og-keycard', '+34K subs']]) {
+  await page.goto(`https://studio.youtube.com/channel/${channel}/analytics/${path}`);
+  await page.waitForTimeout(2600);
+  const box = await page.locator(anchor).boundingBox();
+  await page.screenshot({ path: join(out, `${channel}.png`) });
+  const x = box.x + box.width - 14 - 27;
+  const y = box.y - (channel === 'UCclassic' ? 12 : 24) - 16;
+  await page.mouse.click(x, y);
+  await page.screenshot({ path: join(out, `${channel}-menu.png`) });
+  await page.mouse.click(x, y + 16 + 8 + 8 + 20);
+  frame = await card();
+  for (const [label, want] of [['Daily', '+2,323'], ['48h', '+1,461,268'], ['28 days', subs28.split(' ')[0]], ['Monthly', '+7.9M'], ['Lifetime', '+36,001']]) {
+    await press(frame, '#periods', label);
+    const seen = await words(frame);
+    assert.ok(seen.includes(want), `${channel} ${label}: missing ${want} in ${seen}`);
+  }
+  console.log('ok works on', channel);
+}
+
+// 7. Editing the numbers while they are being read gets refused.
 await pressFlex(2);
 await page.waitForURL(/explore/);
 await page.evaluate((code) => { setInterval(`(${code})()`, 50); }, fake.toString());

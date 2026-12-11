@@ -1,4 +1,6 @@
 // Reads the numbers YouTube Studio shows on the Overview page.
+// It knows the new layout ("Channel insights") and the classic one ("Channel
+// analytics"), which some extensions such as OG Studio bring back.
 // Daily numbers are not on Overview, so those come from YouTube's by-day report.
 // It only looks at the page and presses YouTube's own buttons. It never touches
 // cookies, tokens or YouTube's private API.
@@ -23,7 +25,7 @@ const FlexReader = (() => {
   }
 
   const isOverview = () =>
-    /^\/channel\/[\w-]+\/analytics\/(hub_overview|tab-overview)(\/period-[\w-]+)?\/?$/.test(location.pathname);
+    /^\/channel\/[\w-]+\/analytics\/(hub_overview|tab-overview)(\/period-[\w,-]+)?\/?$/.test(location.pathname);
 
   // Text of every childless element under `root`, in page order.
   const leafTexts = (root) => [...root.querySelectorAll('*')]
@@ -53,11 +55,66 @@ const FlexReader = (() => {
   const chips = () => [...document.querySelectorAll('chip-bar-view-model button')];
   const menuChip = () => chips().find((chip) => chip.getAttribute('role') === 'combobox') || null;
 
-  const periodValues = () => ({
-    views: cardValue('Views'),
-    subs: cardValue('Subscribers'),
-    revenue: cardValue('Estimated revenue')
-  });
+  // ---- Classic layout ----------------------------------------------------
+
+  const CLASSIC = { views: 'EXTERNAL_VIEWS', subs: 'SUBSCRIBERS_NET_CHANGE', revenue: 'TOTAL_ESTIMATED_EARNINGS' };
+  const PICKER = { '28d': '4_weeks', month: 'current_month', lifetime: 'lifetime' };
+  const isClassic = () => Boolean(document.getElementById(`${CLASSIC.views}-tab`));
+  const firstValue = (root) => (root && leafTexts(root).find((text) => VALUE.test(text))) || null;
+  // The date picker shows two lines, such as "Dec 1 – 9, 2026" and "December".
+  const pickerTexts = () => {
+    const picker = document.querySelector('yta-time-picker');
+    return picker ? leafTexts(picker) : [];
+  };
+
+  async function pickClassic(period) {
+    const trigger = await waitFor(() => document.querySelector('yta-time-picker ytcp-dropdown-trigger'),
+      10000, 'Could not find the date menu on the Overview page.');
+    trigger.click();
+    const item = await waitFor(
+      () => [...document.querySelectorAll(`tp-yt-paper-item[test-id="${PICKER[period]}"]`)]
+        .find((el) => el.getClientRects().length),
+      6000, 'YouTube does not offer this period for this channel yet.');
+    const label = item.textContent.trim();
+    item.click();
+    await waitFor(() => pickerTexts().includes(label), 10000, `YouTube did not switch to "${label}".`);
+  }
+
+  // ---- Both layouts ------------------------------------------------------
+
+  const periodValues = () => (isClassic()
+    ? Object.fromEntries(Object.entries(CLASSIC)
+      .map(([key, metric]) => [key, firstValue(document.getElementById(`${metric}-tab`))]))
+    : { views: cardValue('Views'), subs: cardValue('Subscribers'), revenue: cardValue('Estimated revenue') });
+
+  // Text that changes with the period on screen.
+  const periodMark = () => (isClassic() ? pickerTexts().join(' ') : chartStart()?.text);
+
+  function isThisMonth(name) {
+    if (isClassic()) {
+      return pickerTexts().includes(name) && pickerTexts().some((text) => text.startsWith(`${name.slice(0, 3)} 1`));
+    }
+    const start = chartStart();
+    return Boolean(start) && start.day === 1 && start.month === name.slice(0, 3);
+  }
+
+  // Total subscribers and 48-hour views.
+  function liveValues() {
+    if (!isClassic()) return { totalSubs: cardValue('Total subscribers'), views48: cardValue('48 hour views') };
+    const boxes = [...document.querySelectorAll('yta-latest-activity-card .metric-container')];
+    const box = (pattern) => boxes.find((el) => pattern.test(el.textContent));
+    return { totalSubs: firstValue(box(/Subscribers/)), views48: firstValue(box(/48 hours/)) };
+  }
+
+  async function pick(period) {
+    if (isClassic()) return pickClassic(period);
+    if (period === '28d') {
+      const chip = chips().find((el) => el.textContent.trim() === '28 days');
+      if (chip && chip.getAttribute('aria-selected') !== 'true') chip.click();
+      return undefined;
+    }
+    return pickFromMenu(period === 'month' ? MONTHS[new Date().getMonth()] : 'Lifetime');
+  }
 
   async function pickFromMenu(label) {
     const chip = await waitFor(menuChip, 10000, 'Could not find the "More" button on the Overview page.');
@@ -79,7 +136,7 @@ const FlexReader = (() => {
     let since = Date.now();
     return waitFor(() => {
       const values = periodValues();
-      const key = JSON.stringify([values, chartStart()?.text]);
+      const key = JSON.stringify([values, periodMark()]);
       if (key !== last) {
         last = key;
         since = Date.now();
@@ -96,7 +153,7 @@ const FlexReader = (() => {
 
   // ---- By-day report -----------------------------------------------------
 
-  const isReport = () => /^\/channel\/[\w-]+\/analytics\/[\w-]+(\/period-[\w-]+)?\/explore$/.test(location.pathname);
+  const isReport = () => /^\/channel\/[\w-]+\/analytics\/[\w-]+(\/period-[\w,-]+)?\/explore$/.test(location.pathname);
 
   function reportUrl() {
     const id = /^\/channel\/([\w-]+)/.exec(location.pathname)[1];
@@ -181,40 +238,67 @@ const FlexReader = (() => {
     }
   }
 
+  // The classic layout renames the period before its numbers arrive, so wait for the
+  // numbers themselves to change. A new channel can have the same numbers for two
+  // periods, so accept those after they have stayed put for a long time.
+  function changedFrom(before) {
+    const old = JSON.stringify(before);
+    return (stableFor) => !isClassic() || JSON.stringify(periodValues()) !== old || stableFor > 12000;
+  }
+
+  // OG Studio can cover Overview with its own copy. YouTube's page is still there
+  // underneath, so show it while reading (our own overlay is on top).
+  function uncover() {
+    const style = document.createElement('style');
+    style.textContent = 'html.og-active main#main > .all-pages.all-pages { display: block !important; }';
+    document.head.append(style);
+    return () => style.remove();
+  }
+
   async function readAll(progress) {
     if (!document.documentElement.lang.startsWith('en')) {
       throw new Error('Creator PnL needs YouTube Studio to be in English for now.');
     }
+    const cover = uncover();
+    try {
+      return await readPages(progress);
+    } finally {
+      cover();
+    }
+  }
+
+  async function readPages(progress) {
     progress('Reading your daily stats…');
     const report = await waitFor(readReport, 30000, 'YouTube did not load your daily stats. Try again.');
     await leaveReport();
 
     progress('Reading your Overview…');
-    await waitFor(() => cardValue('Views') && cardValue('48 hour views') && cardValue('Total subscribers'),
+    await waitFor(() => periodValues().views && liveValues().views48 && liveValues().totalSubs,
       30000, 'YouTube did not load your Overview numbers. Try again.');
-    const month28 = chips().find((chip) => chip.textContent.trim() === '28 days');
-    if (month28 && month28.getAttribute('aria-selected') !== 'true') month28.click();
-    const days28 = await settledValues(() => true);
+    let changed = () => true;
+    if (!isClassic() || !pickerTexts().includes('Last 28 days')) {
+      changed = changedFrom(periodValues());
+      await pick('28d');
+    }
+    const days28 = await settledValues(changed);
     checkMatch(report, days28);
-    const totalSubs = cardValue('Total subscribers');
-    const views48 = cardValue('48 hour views');
+    const { totalSubs, views48 } = liveValues();
 
     progress('Reading this month…');
     const month = await optional(async () => {
-      const name = MONTHS[new Date().getMonth()];
-      await pickFromMenu(name);
-      return settledValues(() => {
-        const start = chartStart();
-        return start && start.day === 1 && start.month === name.slice(0, 3);
-      });
+      changed = changedFrom(periodValues());
+      await pick('month');
+      return settledValues((stableFor) => isThisMonth(MONTHS[new Date().getMonth()]) && changed(stableFor));
     });
 
     progress('Reading your lifetime stats…');
     const lifetime = await optional(async () => {
-      const before = chartStart()?.text;
-      await pickFromMenu('Lifetime');
+      const before = periodMark();
+      changed = changedFrom(periodValues());
+      await pick('lifetime');
       // A very new channel can start on the same date, so accept that once it is stable.
-      const values = await settledValues((stableFor) => chartStart()?.text !== before || stableFor > 8000);
+      const values = await settledValues((stableFor) => (
+        (periodMark() !== before || stableFor > 8000) && changed(stableFor)));
       return { ...values, subs: totalSubs };
     });
 
@@ -238,5 +322,5 @@ const FlexReader = (() => {
     };
   }
 
-  return Object.freeze({ isOverview, isReport, reportUrl, menuChip, readAll });
+  return Object.freeze({ isOverview, isReport, isClassic, reportUrl, menuChip, readAll });
 })();

@@ -41,6 +41,7 @@ No browser extension can fully block Inspect. Someone determined can still edit 
 - YouTube only gives 48-hour numbers for views. On the 48h card, subs and revenue are the last two full days, and are labeled that way.
 - YouTube Studio uses 28 days, not 30, so the card does too.
 - YouTube rounds most numbers on Overview (for example `7.9M`). The card shows what YouTube shows.
+- It works on the new Studio layout and on the classic one, including when [OG Studio](https://chromewebstore.google.com/detail/og-studio-old-youtube-stu/bgbcbjlpkpmledpkkbgbhfhfjcliedpe) brings the classic one back.
 - If YouTube redesigns Overview, the reader in `extension/reader.js` may need an update.
 
 ## Security

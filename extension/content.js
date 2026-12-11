@@ -28,10 +28,11 @@
 
   // ---- Flex button -------------------------------------------------------
 
-  function makeButton(chip) {
-    const look = getComputedStyle(chip.querySelector('.ytChipShapeChip') || chip);
+  function makeButton(floating) {
     const { host, root } = shadowHost(`
       :host { display: inline-block; position: relative; flex: none; }
+      :host(.floating) { display: block; width: 100%; height: 0; z-index: 5; }
+      :host(.floating) .flex { position: absolute; right: 26px; bottom: 0; }
       button { font: 500 14px/20px Roboto, Arial, sans-serif; border: 0; cursor: pointer; }
       button:focus-visible { outline: 2px solid #3ea6ff; outline-offset: 2px; }
       .flex { height: 32px; padding: 0 14px; border-radius: 8px; background: #f03; color: #fff; }
@@ -44,7 +45,7 @@
       .menu button:hover, .menu button:focus-visible { background: #3f3f3f; }
     `);
     const button = el('button', 'flex', 'Flex');
-    button.style.borderRadius = look.borderRadius;
+    if (floating) host.className = 'floating';
     button.setAttribute('aria-haspopup', 'menu');
     button.setAttribute('aria-expanded', 'false');
     const menu = el('div', 'menu');
@@ -79,18 +80,33 @@
   }, true);
   document.addEventListener('scroll', () => buttonHost?.closeMenu(), true);
 
+  // Where the button goes: next to the date chips on the new layout, or above the
+  // metrics card on the classic layout and on OG Studio's copy of it.
+  function findSpot() {
+    if (!FlexReader.isOverview()) return null;
+    if (document.documentElement.classList.contains('og-active')) {
+      const copy = document.querySelector('#og-root :not(.og-tabbody) > .og-keycard');
+      return copy && { node: copy, floating: true };
+    }
+    if (FlexReader.isClassic()) {
+      const card = document.querySelector('yta-key-metric-card');
+      return card && { node: card, floating: true };
+    }
+    const chip = FlexReader.menuChip();
+    return chip && { node: chip.closest('.ytChipBarViewModelChipWrapper') || chip, floating: false };
+  }
+
   // Studio is a single-page app that redraws itself, so keep the button in place.
   function placeButton() {
-    const chip = FlexReader.isOverview() ? FlexReader.menuChip() : null;
-    if (!chip) {
-      buttonHost?.remove();
-      buttonHost = null;
-      return;
-    }
-    if (buttonHost?.isConnected) return;
-    const slot = chip.closest('.ytChipBarViewModelChipWrapper') || chip;
-    buttonHost = makeButton(chip);
-    slot.after(buttonHost);
+    const spot = findSpot();
+    if (spot && buttonHost?.isConnected && buttonHost.spot === spot.node) return;
+    buttonHost?.remove();
+    buttonHost = null;
+    if (!spot) return;
+    buttonHost = makeButton(spot.floating);
+    buttonHost.spot = spot.node;
+    if (spot.floating) spot.node.before(buttonHost);
+    else spot.node.after(buttonHost);
   }
 
   // ---- Refresh, read, open -----------------------------------------------
