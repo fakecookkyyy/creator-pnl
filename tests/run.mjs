@@ -67,7 +67,7 @@ async function pressFlex(index) {
 }
 
 async function card() {
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 120; i++) {
     const f = page.frames().find((fr) => fr.url().startsWith('chrome-extension:'));
     if (f && await f.locator('.window').isVisible().catch(() => false)) return f;
     await page.waitForTimeout(500);
@@ -104,6 +104,25 @@ for (const [label, wants] of Object.entries(expected)) {
   assert.ok(!seen.includes('999,999'), `${label}: edited numbers got through`);
   console.log('ok', label, '->', seen);
 }
+
+// Shorts and long-form each have their own numbers for every period.
+const split = {
+  Shorts: { Daily: ['Daily Shorts subscribers', '+2,300 subs', '+773,000', '+$1.20'], '48h': ['Shorts subscribers last 2 days', 'Views (2 days)', '+1,742,000'],
+    '28 days': ['Shorts subscribers last 28 days', '+19,014,569'], Monthly: ['Shorts subscribers this month', '+7,900,000'], Lifetime: ['Lifetime Shorts subscribers', '+30,000 subs', '+20,000,000'] },
+  'Long-form': { Daily: ['Daily long-form subscribers', '+23 subs', '+313'], '48h': ['Long-form subscribers last 2 days', '+1,678'],
+    '28 days': ['+700,705', '+$2.34'], Monthly: ['+898 subs', '+31,175'], Lifetime: ['Lifetime long-form subscribers', '+4,100,000', '+$1,000.00'] }
+};
+for (const [kind, periods] of Object.entries(split)) {
+  await press(frame, '#kinds', kind);
+  for (const [label, wants] of Object.entries(periods)) {
+    await press(frame, '#periods', label);
+    const seen = await words(frame);
+    for (const want of wants) assert.ok(seen.includes(want), `${kind} ${label}: missing ${want} in ${seen}`);
+  }
+  console.log('ok', kind, 'for every period');
+}
+await page.screenshot({ path: join(out, 'long-form.png') });
+await press(frame, '#kinds', 'All');
 
 // 2. Any stat can be the big number.
 await press(frame, '#periods', '48h');
@@ -245,7 +264,8 @@ for (const [channel, path, anchor, subs28] of [
 await pressFlex(2);
 await page.waitForURL(/explore/);
 await page.evaluate((code) => { setInterval(`(${code})()`, 50); }, fake.toString());
-await page.waitForTimeout(9000);
+// Longer than a whole normal read, so a card would be open by now.
+await page.waitForTimeout(40000);
 await page.screenshot({ path: join(out, 'refused.png') });
 assert.equal(page.frames().length, 1, 'a card opened with edited numbers');
 console.log('ok numbers edited mid-read are refused');

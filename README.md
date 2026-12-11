@@ -11,6 +11,7 @@ Adds a **Flex** button to your YouTube Studio Overview page. Click it, pick a pe
 ## What it does
 
 - **Five time ranges:** Daily, 48h, 28 days, Monthly, Lifetime. One refresh reads them all, then you can switch instantly.
+- **All, Long-form or Shorts:** each has its own views, subs and revenue for every time range
 - **Pick the big number:** subs, views or revenue
 - **Pick what shows:** subscribers, views, revenue, channel name, profile picture
 - **Backgrounds:** five 3D renders made for this project (source in `art/`), your own image (PNG, JPG, WebP, GIF), or your own video (MP4, WebM)
@@ -39,6 +40,8 @@ No browser extension can fully block Inspect. Someone determined can still edit 
 - YouTube Studio must be in English.
 - Daily is the last full day YouTube has finished counting, not today.
 - YouTube only gives 48-hour numbers for views. On the 48h card, subs and revenue are the last two full days, and are labeled that way.
+- Long-form is what YouTube calls "Videos". Live streams and posts count only in All. Shorts and long-form subs can add up to more than All, because YouTube files most unsubscribes under "Other".
+- On Shorts and Long-form cards, Lifetime subs are the subs gained from that type, and 48h views are the last two full days.
 - YouTube Studio uses 28 days, not 30, so the card does too.
 - YouTube rounds most numbers on Overview (for example `7.9M`). The card shows what YouTube shows.
 - It works on the new Studio layout and on the classic one, including when [OG Studio](https://chromewebstore.google.com/detail/og-studio-old-youtube-stu/bgbcbjlpkpmledpkkbgbhfhfjcliedpe) brings the classic one back.

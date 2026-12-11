@@ -28,6 +28,7 @@
 >
 > Creator PnL adds a button to your YouTube Studio Overview. Pick Daily, 48h, 28 days, Monthly or Lifetime. The page reloads, the numbers come straight from what YouTube shows, and your card opens.
 >
+> • Split it: all content, long-form only or Shorts only
 > • Make subs, views or revenue the big number
 > • Show or hide subscribers, views, revenue, channel name and profile picture
 > • Use built-in art, your own image, or your own video

@@ -22,6 +22,7 @@
   const STATS = { subs: 'Subscribers', views: 'Views', revenue: 'Revenue' };
   const UNITS = { subs: 'subs', views: 'views', revenue: 'revenue' };
   const PERIODS = { daily: 'Daily', '48h': '48h', '28d': '28 days', month: 'Monthly', lifetime: 'Lifetime' };
+  const KINDS = { all: 'All', long: 'Long-form', shorts: 'Shorts' };
   const TYPES = {
     image: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
     video: ['video/mp4', 'video/webm']
@@ -39,15 +40,21 @@
   function cleanStats(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const text = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
-    const periods = {};
-    for (const key of Object.keys(PERIODS)) {
-      const from = raw.periods?.[key];
-      if (!from) continue;
-      periods[key] = Object.freeze({ subs: text(from.subs, 20), views: text(from.views, 20),
-        revenue: text(from.revenue, 20), date: text(from.date, 20) });
-    }
+    const clean = (source) => {
+      const periods = {};
+      for (const key of Object.keys(PERIODS)) {
+        const from = source?.[key];
+        if (!from) continue;
+        periods[key] = Object.freeze({ subs: text(from.subs, 20), views: text(from.views, 20),
+          revenue: text(from.revenue, 20), date: text(from.date, 20) });
+      }
+      return Object.freeze(periods);
+    };
+    const periods = clean(raw.periods);
     return Object.freeze({
-      periods: Object.freeze(periods),
+      all: periods,
+      long: clean(raw.split?.long),
+      shorts: clean(raw.split?.shorts),
       name: text(raw.channel?.name, 100),
       avatar: text(raw.channel?.avatar, 500),
       readAt: Number(raw.readAt) || Date.now(),
@@ -55,7 +62,8 @@
     });
   }
   let period = stats.start;
-  const now = () => stats.periods[period];
+  let kind = 'all';
+  const now = () => stats[kind][period];
 
   // ---- Saved choices (never the numbers) ---------------------------------
 
@@ -161,12 +169,14 @@
   const isZero = (value) => !/[1-9]/.test(value);
   const plus = (value) => (isLoss(value) || isZero(value) || value.startsWith('+') ? value : `+${value}`);
 
-  // 48-hour subs and revenue are the last two full days, so the card says so.
-  const twoDays = (key) => period === '48h' && key !== 'views';
+  // YouTube has live 48-hour numbers only for all views together. The rest are the
+  // last two full days, so the card says so.
+  const twoDays = (key) => period === '48h' && (key !== 'views' || kind !== 'all');
 
   function title(key) {
-    const Unit = STATS[key];
-    const unit = Unit.toLowerCase();
+    const name = STATS[key].toLowerCase();
+    const unit = { all: name, long: `long-form ${name}`, shorts: `Shorts ${name}` }[kind];
+    const Unit = unit[0].toUpperCase() + unit.slice(1);
     return {
       daily: `Daily ${unit}`,
       '48h': twoDays(key) ? `${Unit} last 2 days` : `${Unit} last 48h`,
@@ -239,7 +249,7 @@
     }
     if (settings.show.name && stats.name) text(stats.name, x, 798, 68, 500, '#fff', 'left', 900 - x);
     const when = new Date(stats.readAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
-    const source = period === 'daily' ? `From YouTube Studio · ${now().date}` : `From YouTube Studio · ${when}`;
+    const source = period === 'daily' ? `From YouTube Studio · ${stats.all.daily.date}` : `From YouTube Studio · ${when}`;
     text(source, left, 882, 34, 500, '#e2e4ea');
 
     preview.clearRect(0, 0, w, h);
@@ -316,7 +326,13 @@
     $('periods').replaceChildren();
     for (const [key, label] of Object.entries(PERIODS)) {
       const node = button(label, key === period, () => { period = key; update(); status(); }, $('periods'));
-      node.disabled = !stats.periods[key];
+      node.disabled = !stats[kind][key];
+    }
+    $('kinds').replaceChildren();
+    for (const [key, label] of Object.entries(KINDS)) {
+      const node = button(label, key === kind, () => { kind = key; update(); status(); }, $('kinds'));
+      node.disabled = !stats[key][period];
+      if (node.disabled) node.title = 'YouTube has no number for this yet';
     }
     $('hero').replaceChildren();
     for (const [key, label] of Object.entries(STATS)) {
@@ -407,7 +423,7 @@
   function saveFile(blob, extension) {
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `creator-pnl-${period}.${extension}`;
+    link.download = `creator-pnl-${kind === 'all' ? '' : `${kind}-`}${period}.${extension}`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
   }

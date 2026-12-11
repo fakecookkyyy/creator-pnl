@@ -4,7 +4,7 @@ Last updated: December 10, 2026
 
 Creator PnL does not collect, send or sell any data. It has no server and no analytics.
 
-**What it reads.** When you press Flex and pick a period, it reads the views, subscribers, estimated revenue, channel name and profile picture shown in your YouTube Studio analytics (the Overview page and the by-day report). It uses them only to draw your card.
+**What it reads.** When you press Flex and pick a period, it reads the views, subscribers, estimated revenue, channel name and profile picture shown in your YouTube Studio analytics (the Overview page and the content type report in Advanced mode). It uses them only to draw your card.
 
 **What it stores.** Your design choices and the last image and video you uploaded are kept in your browser, on your device. Your stats are not saved. Removing the extension deletes what it stored.
 
