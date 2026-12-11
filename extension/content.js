@@ -141,7 +141,7 @@
     overlay = shadowHost(`
       :host { position: fixed; inset: 0; z-index: 2200; }
       .back { position: absolute; inset: 0; display: grid; place-items: center;
-        background: rgba(0,0,0,.45); backdrop-filter: blur(2px);
+        background: rgba(8,8,10,.86); backdrop-filter: blur(6px);
         color: #fff; font: 500 14px/22px Roboto, Arial, sans-serif; }
       .box { max-width: 360px; padding: 20px 24px; text-align: center; border-radius: 8px;
         background: #101114; border: 1px solid #2a2c33; }

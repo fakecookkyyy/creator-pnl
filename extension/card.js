@@ -11,8 +11,6 @@
   Object.freeze(CanvasRenderingContext2D.prototype);
   Object.freeze(HTMLCanvasElement.prototype);
   const canvas = document.createElement('canvas');
-  canvas.width = 1440;
-  canvas.height = 960;
   const ctx = canvas.getContext('2d');
   const preview = $('card').getContext('2d');
   const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -25,11 +23,17 @@
   const KINDS = { all: 'All', long: 'Long-form', shorts: 'Shorts' };
   const TYPES = {
     image: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
-    video: ['video/mp4', 'video/webm']
+    video: ['video/mp4', 'video/webm'],
+    audio: ['audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/wav', 'audio/x-wav', 'audio/ogg', 'audio/webm']
   };
   const MAX_BYTES = 100 * 1024 * 1024;
   const LOOP_SECONDS = 6;
-  const MAX_SECONDS = 15;
+  const MUSIC_SECONDS = 12;
+  // Card widths. The height is always 960, then scaled by the chosen size.
+  const SHAPES = { '3:2': 1440, '16:9': 1704, '1:1': 960 };
+  const SIZES = { 0.5: 'Low', 1: 'Medium', 1.5: 'High' };
+  const FORMATS = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
+  const MAX_SECONDS = 60;
 
   const tab = await chrome.tabs.getCurrent();
   const send = (message) => chrome.tabs.sendMessage(tab.id, message);
@@ -67,7 +71,9 @@
 
   // ---- Saved choices (never the numbers) ---------------------------------
 
-  const settings = { mode: 'image', image: 'shatter', video: 'shatter', color: '', dim: 35, hero: 'subs', quality: '1', sound: true,
+  const settings = { ui: 'trader', mode: 'image', image: 'shatter', video: 'shatter', color: '', dim: 35, hero: 'subs', quality: '1', sound: true,
+    format: 'png', shape: '3:2', side: 'left', text: '', loss: '', boxText: '', bold: false, shadow: false, box: true,
+    imageX: 0.5, imageY: 0.5, videoX: 0.5, videoY: 0.5,
     show: { subs: true, views: true, revenue: true, name: true, avatar: true } };
   try {
     const saved = JSON.parse(localStorage.getItem('settings')) || {};
@@ -96,17 +102,20 @@
 
   // ---- Backgrounds -------------------------------------------------------
 
-  const uploads = { image: null, video: null };
+  const uploads = { image: null, video: null, audio: null };
   await FlexArt.ready;
 
   function loadMedia(kind, blob) {
     return new Promise((resolve, reject) => {
       const url = URL.createObjectURL(blob);
       const fail = () => { URL.revokeObjectURL(url); reject(new Error(`That ${kind} could not be opened.`)); };
-      const media = document.createElement(kind === 'image' ? 'img' : 'video');
+      const media = document.createElement(kind === 'image' ? 'img' : kind);
       media.onerror = fail;
       if (kind === 'image') {
         media.onload = () => resolve(media);
+      } else if (kind === 'audio') {
+        media.loop = true;
+        media.onloadedmetadata = () => resolve(media);
       } else {
         media.muted = true;
         media.loop = true;
@@ -121,17 +130,23 @@
 
   async function setUpload(kind, blob) {
     const media = await loadMedia(kind, blob);
-    if (uploads[kind]) URL.revokeObjectURL(uploads[kind].src);
+    if (uploads[kind]) {
+      if (kind !== 'image') uploads[kind].pause();
+      URL.revokeObjectURL(uploads[kind].src);
+    }
     uploads[kind] = media;
   }
 
-  for (const kind of ['image', 'video']) {
+  for (const kind of ['image', 'video', 'audio']) {
     try {
       const blob = await store('readonly', (s) => s.get(kind));
       if (blob) await setUpload(kind, blob);
     } catch { /* no saved upload */ }
   }
 
+  const logo = new Image();
+  logo.src = 'icons/logo.png';
+  await logo.decode();
   const avatar = await new Promise((resolve) => {
     if (!/^https:\/\/yt3\.(ggpht|googleusercontent)\.com\//.test(stats.avatar)) return resolve(null);
     const img = new Image();
@@ -146,18 +161,33 @@
     if (picked === 'upload' && uploads[settings.mode]) return 'upload';
     return Object.hasOwn(FlexArt, picked) ? picked : 'shatter';
   };
-  const color = () => (Object.hasOwn(COLORS, settings.color) ? settings.color : GREEN);
+  const DEFAULTS = { color: GREEN, loss: LOSS, text: '#ffffff', boxText: '#07080c' };
+  const color = (key = 'color') => (/^#[0-9a-f]{6}$/i.test(settings[key]) ? settings[key] : DEFAULTS[key]);
+  const width = () => SHAPES[settings.shape] || SHAPES['3:2'];
 
-  function drawCover(target, media, w, h) {
+  // Fills the card. `x` and `y` (0 to 1) pick which part shows when it does not fit.
+  function drawCover(target, media, w, h, x, y) {
     const mw = media.videoWidth || media.naturalWidth;
     const mh = media.videoHeight || media.naturalHeight;
     const scale = Math.max(w / mw, h / mh);
-    target.drawImage(media, (w - mw * scale) / 2, (h - mh * scale) / 2, mw * scale, mh * scale);
+    target.drawImage(media, (w - mw * scale) * x, (h - mh * scale) * y, mw * scale, mh * scale);
   }
 
   function drawBackground(target, pick, mode, w, h, time) {
-    if (pick === 'upload') drawCover(target, uploads[mode], w, h);
-    else FlexArt[pick](target, w, h, mode === 'video' ? (time / LOOP_SECONDS) % 1 : 0);
+    if (pick === 'upload') return drawCover(target, uploads[mode], w, h, settings[`${mode}X`], settings[`${mode}Y`]);
+    // Built-in art is 3:2 with its subject on the right, so it flips when the text is there.
+    const artWidth = Math.max(w, h * 1.5);
+    target.save();
+    if (settings.side === 'right') {
+      target.translate(w, 0);
+      target.scale(-1, 1);
+    }
+    target.beginPath();
+    target.rect(0, 0, w, h);
+    target.clip();
+    target.translate(w - artWidth, (h - artWidth / 1.5) / 2);
+    FlexArt[pick](target, artWidth, artWidth / 1.5, mode === 'video' ? (time / LOOP_SECONDS) % 1 : 0);
+    target.restore();
   }
 
   // ---- Drawing the card --------------------------------------------------
@@ -186,55 +216,68 @@
     }[period];
   }
 
-  function text(value, x, y, size, weight = 500, fill = '#fff', align = 'left', maxWidth = Infinity) {
+  function text(value, x, y, size, weight = 500, fill = color('text'), align = 'left', maxWidth = Infinity) {
+    if (settings.bold) weight = Math.min(800, weight + 200);
     let px = size;
     do ctx.font = `${weight} ${px}px ${FONT}`;
     while (ctx.measureText(value).width > maxWidth && (px -= 2) > 20);
     ctx.fillStyle = fill;
     ctx.textAlign = align;
     ctx.textBaseline = 'middle';
+    ctx.save();
+    if (settings.shadow) {
+      ctx.shadowColor = 'rgba(0, 0, 0, .75)';
+      ctx.shadowBlur = 14 * (canvas.height / 960);
+      ctx.shadowOffsetY = 4 * (canvas.height / 960);
+    }
     ctx.fillText(value, x, y);
+    ctx.restore();
     return ctx.measureText(value).width;
   }
 
   function draw(time = 0) {
-    const w = 1440;
+    const w = width();
     const h = 960;
+    const right = settings.side === 'right';
     ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);
     ctx.clearRect(0, 0, w, h);
     drawBackground(ctx, choice(), settings.mode, w, h, time);
 
-    // Darker on the left, where the numbers sit.
+    // Darker on the side where the numbers sit.
     const dim = settings.dim / 100;
-    const shade = ctx.createLinearGradient(0, 0, w, 0);
+    const shade = ctx.createLinearGradient(right ? w : 0, 0, right ? 0 : w, 0);
     shade.addColorStop(0, `rgba(0, 0, 0, ${Math.min(1, dim * 1.5)})`);
     shade.addColorStop(0.75, `rgba(0, 0, 0, ${dim * 0.4})`);
     ctx.fillStyle = shade;
     ctx.fillRect(0, 0, w, h);
 
     const accent = color();
-    const left = 60;
+    const lost = color('loss');
+    const margin = 60;
     const boxWidth = 660;
+    const left = right ? w - margin - boxWidth : margin;
 
-    ctx.fillStyle = '#fff';
-    ctx.beginPath();
-    for (const [x, y] of [[96, 52], [60, 104], [90, 104], [78, 144], [122, 88], [92, 88]]) ctx.lineTo(x, y);
-    ctx.fill();
-    text('Creator PnL', w - left, 96, 62, 600, '#fff', 'right');
+    // The logo sits above the numbers and the name on the other side.
+    ctx.drawImage(logo, right ? w - margin - 92 : margin, 50, 92, 92);
+    text('Creator PnL', right ? margin : w - margin, 96, 62, 600, color('text'), right ? 'left' : 'right');
 
     const main = hero();
     if (main) {
       const value = now()[main];
-      text(title(main), left, 238, 72, 500, '#fff', 'left', boxWidth);
-      ctx.fillStyle = isLoss(value) ? LOSS : accent;
-      ctx.fillRect(left, 296, boxWidth, 132);
+      text(title(main), left, 238, 72, 500, color('text'), 'left', boxWidth);
+      const tone = isLoss(value) ? lost : accent;
+      if (settings.box) {
+        ctx.fillStyle = tone;
+        ctx.fillRect(left, 296, boxWidth, 132);
+      }
       const unit = main === 'revenue' ? '' : ` ${UNITS[main]}`;
-      text(plus(value) + unit, left + 30, 365, 92, 700, '#07080c', 'left', boxWidth - 60);
+      text(plus(value) + unit, settings.box ? left + 30 : left, 365, settings.box ? 92 : 108, 700,
+        settings.box ? color('boxText') : tone, 'left', settings.box ? boxWidth - 60 : boxWidth);
     }
 
     const rows = visible().filter((key) => key !== main).map((key) => {
       const note = twoDays(key) ? ' (2 days)' : period === '48h' ? ' (48h)' : '';
-      return [STATS[key] + note, plus(now()[key]), isLoss(now()[key]) ? LOSS : accent];
+      return [STATS[key] + note, plus(now()[key]), isLoss(now()[key]) ? lost : accent];
     });
     rows.forEach(([name, value, fill], i) => {
       const y = 520 + i * 70;
@@ -247,11 +290,13 @@
       ctx.drawImage(avatar, left, 756, 80, 80);
       x += 108;
     }
-    if (settings.show.name && stats.name) text(stats.name, x, 798, 68, 500, '#fff', 'left', 900 - x);
+    if (settings.show.name && stats.name) text(stats.name, x, 798, 68, 500, color('text'), 'left',
+      Math.min(900, w - margin - left) - (x - left));
     const when = new Date(stats.readAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
     const source = period === 'daily' ? `From YouTube Studio · ${stats.all.daily.date}` : `From YouTube Studio · ${when}`;
-    text(source, left, 882, 34, 500, '#e2e4ea');
+    text(source, left, 882, 34, 500, color('text'), 'left', w - margin - left);
 
+    if ($('card').width !== w) $('card').width = w;
     preview.clearRect(0, 0, w, h);
     preview.drawImage(canvas, 0, 0, w, h);
   }
@@ -259,43 +304,108 @@
   // ---- Playback ----------------------------------------------------------
 
   const ownVideo = () => settings.mode === 'video' && choice() === 'upload';
+  // Your own music plays instead of the video's own sound.
+  const music = () => (settings.mode === 'video' ? uploads.audio : null);
+  // What the player controls, or nothing for a silent built-in background.
+  const track = () => (ownVideo() ? uploads.video : music());
+  let paused = false;
+  let blocked = false;
+  let tabMuted = false;
 
-  // Browsers refuse sound until you click something, so start silent if needed.
-  // The first click or key press then turns the sound on.
-  async function playVideo(video) {
-    video.muted = !settings.sound;
+  // Browsers can refuse sound until you click something, so start silent if needed.
+  // The next click or key press then turns the sound on.
+  async function playMedia(media) {
+    if (paused) return media.pause();
+    media.muted = !settings.sound || (media === uploads.video && Boolean(music()));
     try {
-      await video.play();
+      await media.play();
+      blocked = false;
     } catch (error) {
       if (error.name !== 'NotAllowedError') return;
-      video.muted = true;
-      video.play().catch(() => {});
+      blocked = true;
+      media.muted = true;
+      media.play().catch(() => {});
+    }
+    showSound();
+  }
+
+  function playAll() {
+    for (const media of [uploads.video, uploads.audio]) {
+      if (!media) continue;
+      if (media === music() || (media === uploads.video && ownVideo())) playMedia(media);
+      else media.pause();
     }
   }
   for (const type of ['click', 'keydown']) {
-    document.addEventListener(type, () => { if (ownVideo() && !recording) playVideo(uploads.video); }, { once: true });
+    document.addEventListener(type, () => { if (blocked && !recording) playAll(); });
+  }
+
+  // Brave and Chrome can mute a whole site. Nothing here can undo that, so say it.
+  async function checkTab() {
+    if (!track()) return;
+    const muted = Boolean((await chrome.tabs.getCurrent())?.mutedInfo?.muted);
+    if (muted === tabMuted) return;
+    tabMuted = muted;
+    showSound();
+  }
+  setInterval(checkTab, 1000);
+
+  function showSound() {
+    const silent = settings.sound && (tabMuted || blocked);
+    label('sound', !settings.sound ? 'Sound off' : tabMuted ? 'Tab muted' : blocked ? 'Click for sound' : 'Sound on',
+      settings.sound && !silent ? 'sound' : 'silent');
+    press($('sound'), settings.sound && !silent);
+    $('muted').hidden = !(track() && settings.sound && tabMuted);
+  }
+
+  const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+  function showTime() {
+    const { currentTime, duration } = track();
+    if (!Number.isFinite(duration)) return;
+    $('seek').max = duration;
+    $('seek').value = currentTime;
+    fill($('seek'));
+    $('time').textContent = clock(currentTime);
+    $('length').textContent = clock(duration);
   }
 
   let recording = false;
   let frame = 0;
+  let animation = 0;
   function play() {
     cancelAnimationFrame(frame);
-    if (uploads.video) {
-      if (ownVideo()) playVideo(uploads.video);
-      else uploads.video.pause();
-    }
+    playAll();
     if (settings.mode === 'image') return draw();
+    let last = performance.now();
     const tick = (now) => {
-      draw(now / 1000);
+      if (!paused || recording) animation += Math.max(0, now - last) / 1000;
+      last = now;
+      draw(animation);
+      if (track()) showTime();
       frame = requestAnimationFrame(tick);
     };
-    tick(performance.now());
+    tick(last);
   }
 
   // ---- Controls ----------------------------------------------------------
 
-  const status = (message = '') => { $('status').textContent = message; };
+  // Messages show on top of the preview for a few seconds.
+  let clear = 0;
+  function status(message = '') {
+    clearTimeout(clear);
+    $('status').textContent = message;
+    if (message) clear = setTimeout(() => { $('status').textContent = ''; }, 6000);
+  }
   const press = (node, on) => node.setAttribute('aria-pressed', String(on));
+  // Colors a slider up to its handle.
+  const fill = (node) => node.style.setProperty('--at', `${(node.value - node.min) / (node.max - node.min) * 100}%`);
+
+  // Changes a button's words, and its icon if given.
+  function label(id, words, icon) {
+    $(id).lastElementChild.textContent = words;
+    if (icon) $(id).querySelector('use').setAttribute('href', `#i-${icon}`);
+    if (id !== 'sound') $(id).title = words;
+  }
 
   function button(label, pressed, onClick, parent) {
     const node = document.createElement('button');
@@ -307,6 +417,11 @@
     return node;
   }
 
+  const showKind = (key) => { kind = key; update(); status(); };
+  const showHero = (key) => update(() => { settings.hero = key; settings.show[key] = true; });
+  $('kinds-pick').addEventListener('change', (e) => showKind(Object.keys(KINDS)[e.target.selectedIndex]));
+  $('hero-pick').addEventListener('change', (e) => showHero(Object.keys(STATS)[e.target.selectedIndex]));
+
   function update(change) {
     if (change) {
       change();
@@ -316,12 +431,16 @@
     const { mode } = settings;
     press($('tab-image'), mode === 'image');
     press($('tab-video'), mode === 'video');
-    $('upload-label').textContent = mode === 'image' ? 'Upload image' : 'Upload video';
-    $('sound').hidden = !ownVideo();
-    $('sound').textContent = settings.sound ? 'Sound on' : 'Sound off';
-    press($('sound'), settings.sound);
+    label('upload', mode === 'image' ? 'Upload image' : 'Upload video');
+    $('upload').title += ', up to 100 MB';
+    $('player').hidden = !track();
+    $('music').hidden = mode !== 'video';
+    label('music', uploads.audio ? 'Remove music' : 'Add music');
+    label('pause', paused ? 'Play' : 'Pause', paused ? 'play' : 'pause');
+    showSound();
+    checkTab();
     $('file').accept = TYPES[mode].join(',');
-    $('copy').textContent = mode === 'image' ? 'Copy' : 'Copy frame';
+    label('copy', mode === 'image' ? 'Copy' : 'Copy frame');
 
     $('periods').replaceChildren();
     for (const [key, label] of Object.entries(PERIODS)) {
@@ -330,16 +449,25 @@
     }
     $('kinds').replaceChildren();
     for (const [key, label] of Object.entries(KINDS)) {
-      const node = button(label, key === kind, () => { kind = key; update(); status(); }, $('kinds'));
+      const node = button(label, key === kind, () => showKind(key), $('kinds'));
       node.disabled = !stats[key][period];
       if (node.disabled) node.title = 'YouTube has no number for this yet';
     }
     $('hero').replaceChildren();
     for (const [key, label] of Object.entries(STATS)) {
       const node = button(key === 'subs' ? 'Subs' : label, key === hero(),
-        () => update(() => { settings.hero = key; settings.show[key] = true; }), $('hero'));
+        () => showHero(key), $('hero'));
       node.disabled = !now()[key];
       if (node.disabled) node.title = 'YouTube has no number for this yet';
+    }
+
+    for (const id of ['hero', 'kinds']) {
+      $(`${id}-pick`).replaceChildren(...[...$(id).children].map((node) => {
+        const option = new Option(node.textContent === 'All' ? 'All videos' : node.textContent);
+        option.disabled = node.disabled;
+        option.selected = node.getAttribute('aria-pressed') === 'true';
+        return option;
+      }));
     }
 
     $('thumbs').replaceChildren();
@@ -351,6 +479,8 @@
       small.width = 236;
       small.height = 160;
       drawBackground(small.getContext('2d'), pick, mode, 236, 160, 1);
+      // Keep the art in view when the button is cut to a square.
+      small.style.objectPosition = pick === 'upload' ? 'center' : settings.side === 'right' ? '10%' : '90%';
       thumb.append(small);
     }
 
@@ -365,6 +495,11 @@
     }
 
     $('colors').replaceChildren();
+    for (const key of Object.keys(DEFAULTS)) $(`pick-${key}`).value = color(key);
+    for (const key of ['bold', 'shadow', 'box']) press($(key), settings[key]);
+    for (const [id, key] of [['shapes', 'shape'], ['sides', 'side'], ['looks', 'ui']]) {
+      for (const node of $(id).children) press(node, node.value === settings[key]);
+    }
     for (const [hex, name] of Object.entries(COLORS)) {
       const swatch = button('', color() === hex, () => update(() => { settings.color = hex; }), $('colors'));
       swatch.className = 'swatch';
@@ -372,24 +507,181 @@
       swatch.setAttribute('aria-label', name);
     }
     $('dim').value = settings.dim;
-    $('quality').value = settings.quality === '0.5' ? '0.5' : '1';
+    fill($('dim'));
+    $('quality').value = SIZES[settings.quality] ? settings.quality : '1';
+    $('format').value = FORMATS[settings.format] ? settings.format : 'png';
+    $('format').hidden = mode === 'video';
+    $('card').classList.toggle('movable', choice() === 'upload');
     play();
   }
 
   $('tab-image').addEventListener('click', () => update(() => { settings.mode = 'image'; }));
   $('tab-video').addEventListener('click', () => update(() => { settings.mode = 'video'; }));
-  $('sound').addEventListener('click', () => update(() => { settings.sound = !settings.sound; }));
+  // If the browser is what keeps it silent, this click fixes that instead of turning sound off.
+  $('sound').addEventListener('click', () => { if (!blocked) update(() => { settings.sound = !settings.sound; }); });
+  $('pause').addEventListener('click', () => update(() => { paused = !paused; }));
+  $('seek').addEventListener('input', () => {
+    const at = Number($('seek').value);
+    fill($('seek'));
+    track().currentTime = at;
+    if (ownVideo() && music()) music().currentTime = at % music().duration;
+  });
   $('quality').addEventListener('change', (e) => update(() => { settings.quality = e.target.value; }));
   $('dim').addEventListener('input', (e) => {
     settings.dim = Number(e.target.value);
+    fill($('dim'));
     save();
     if (settings.mode === 'image') draw();
   });
-  $('customize-toggle').addEventListener('click', () => {
-    const open = $('customize').hidden;
-    $('customize').hidden = !open;
-    $('backgrounds').hidden = open;
+
+  // ---- Looks -------------------------------------------------------------
+
+  // Each look is a tree: '#id' places a control, 'icon #id' places it without its words,
+  // '.name' is a spacer, plain words are a heading, and an array is a box with a class.
+  const LOOKS = {
+    trader: ['#stage',
+      ['bar', '#periods', '.gap', '#hero'],
+      ['bar', '#modes', '#music', '.gap', '#kinds', 'icon #refresh'],
+      '#player', '#muted', '#backgrounds',
+      ['bar last', '#customize-toggle', '.gap', '#options', '#copy', '#download'],
+      '#close'],
+    editor: [['top', '#brand', '.gap', '#refresh', '#close'],
+      ['main',
+        ['left', '#stage', '#player', '#muted'],
+        ['side', ['inner',
+          ['scroll', 'Time range', '#periods', 'Big number', '#hero', 'Content', '#kinds',
+            ['pick', 'Background', '#modes'], '#backgrounds', '#music', '#customize'],
+          ['foot', '#options', 'icon #copy', '#download']]]]],
+    clean: [['top', '#periods', '.gap', '#modes', '#close'],
+      '#stage', '#player', '#muted',
+      ['dock', '#hero-pick', '#kinds-pick', '.line', '#backgrounds', '.line', 'icon #music', 'icon #customize-toggle',
+        'icon #refresh', '.gap', 'icon #copy', '#download']],
+    glass: [['nav', '#brand', 'Time', '#periods', 'Videos', '#kinds', '.gap', '#customize-toggle', '#refresh', '#copy', '#download'],
+      ['main', ['top', '#hero', '.gap', '#modes', 'icon #music', '#close'],
+        '#stage', '#player', '#muted', '#backgrounds']]
+  };
+  const look = () => (Object.hasOwn(LOOKS, settings.ui) ? settings.ui : 'trader');
+  const parts = Object.fromEntries([...$('parts').children].map((node) => [node.id, node]));
+  const options = parts.options;
+  let customizing = false;
+
+  function place(item) {
+    const named = /^(icon )?#(.+)$/.exec(item);
+    if (named) {
+      parts[named[2]].classList.toggle('icon', Boolean(named[1]));
+      return parts[named[2]];
+    }
+    const node = document.createElement(typeof item === 'string' && item[0] !== '.' ? 'h3' : 'div');
+    if (Array.isArray(item)) {
+      node.className = item[0];
+      node.append(...item.slice(1).map(place));
+    } else if (item[0] === '.') node.className = item.slice(1);
+    else {
+      node.className = 'label';
+      node.textContent = item;
+    }
+    return node;
+  }
+
+  function arrange() {
+    const main = document.querySelector('.window');
+    const tree = LOOKS[look()];
+    document.body.dataset.ui = look();
+    $('parts').append(...Object.values(parts));
+    main.replaceChildren(...tree.map(place));
+    if (look() !== 'editor') main.after(parts.customize);
+    // These looks keep the size and file type in the customize panel.
+    if (look() === 'clean' || look() === 'glass') $('options-slot').append(options);
+    customize(customizing);
+  }
+
+  // The editor look always shows these settings.
+  function customize(open) {
+    customizing = open;
+    $('customize').hidden = !open && look() !== 'editor';
     $('customize-toggle').setAttribute('aria-expanded', String(open));
+  }
+  $('customize-toggle').addEventListener('click', () => customize(!customizing));
+  $('customize-close').addEventListener('click', () => { customize(false); $('customize-toggle').focus(); });
+  for (const node of $('looks').children) {
+    node.addEventListener('click', () => {
+      update(() => { settings.ui = node.value; });
+      customizing = true;
+      arrange();
+      node.scrollIntoView({ block: 'nearest' });
+      node.focus();
+    });
+  }
+  $('format').addEventListener('change', (e) => update(() => { settings.format = e.target.value; }));
+  for (const key of Object.keys(DEFAULTS)) {
+    $(`pick-${key}`).addEventListener('input', (e) => {
+      settings[key] = e.target.value;
+      save();
+      if (settings.mode === 'image') draw();
+    });
+    $(`reset-${key}`).addEventListener('click', () => update(() => { settings[key] = ''; }));
+  }
+  for (const key of ['bold', 'shadow', 'box']) {
+    $(key).addEventListener('click', () => update(() => { settings[key] = !settings[key]; }));
+  }
+  for (const [id, key] of [['shapes', 'shape'], ['sides', 'side']]) {
+    for (const node of $(id).children) {
+      node.addEventListener('click', () => {
+        settings[key] = node.value;
+        resize();
+        update(() => {});
+      });
+    }
+  }
+
+  // Drag the card to choose which part of your image or video shows.
+  let drag = null;
+  $('card').addEventListener('pointerdown', (event) => {
+    if (choice() !== 'upload' || recording) return;
+    const media = uploads[settings.mode];
+    const ratio = (media.videoWidth || media.naturalWidth) / (media.videoHeight || media.naturalHeight);
+    const box = $('card').getBoundingClientRect();
+    const spare = [Math.max(box.width, box.height * ratio) - box.width, Math.max(box.height, box.width / ratio) - box.height];
+    const { mode } = settings;
+    drag = { mode, spare, x: event.clientX, y: event.clientY, from: [settings[`${mode}X`], settings[`${mode}Y`]] };
+    $('card').setPointerCapture(event.pointerId);
+  });
+  $('card').addEventListener('pointermove', (event) => {
+    if (!drag) return;
+    const moved = [event.clientX - drag.x, event.clientY - drag.y];
+    ['X', 'Y'].forEach((axis, i) => {
+      if (drag.spare[i] < 1) return;
+      settings[drag.mode + axis] = Math.min(1, Math.max(0, drag.from[i] - moved[i] / drag.spare[i]));
+    });
+    if (settings.mode === 'image') draw();
+  });
+  for (const type of ['pointerup', 'pointercancel']) {
+    $('card').addEventListener(type, () => { if (drag) { drag = null; save(); } });
+  }
+
+  // Your own music, kept on this device like the other uploads.
+  $('music').addEventListener('click', async () => {
+    if (!uploads.audio) return $('audio-file').click();
+    uploads.audio.pause();
+    URL.revokeObjectURL(uploads.audio.src);
+    uploads.audio = null;
+    update(() => {});
+    await store('readwrite', (s) => s.delete('audio')).catch(() => {});
+  });
+  $('audio-file').accept = TYPES.audio.join(',');
+  $('audio-file').addEventListener('change', async () => {
+    const file = $('audio-file').files[0];
+    $('audio-file').value = '';
+    if (!file) return;
+    if (!TYPES.audio.includes(file.type)) return status('Use an MP3, M4A, WAV or OGG file.');
+    if (file.size > MAX_BYTES) return status('That file is over 100 MB.');
+    try {
+      await setUpload('audio', file);
+    } catch {
+      return status('That music could not be opened.');
+    }
+    update(() => { paused = false; settings.sound = true; });
+    await store('readwrite', (s) => s.put(file, 'audio')).catch(() => status('Added, but it could not be saved for next time.'));
   });
 
   $('upload').addEventListener('click', () => $('file').click());
@@ -407,7 +699,7 @@
     } catch (error) {
       return status(error.message);
     }
-    update(() => { settings[mode] = 'upload'; });
+    update(() => { settings[mode] = 'upload'; settings[`${mode}X`] = settings[`${mode}Y`] = 0.5; paused = false; });
     try {
       await store('readwrite', (s) => s.put(file, mode));
     } catch {
@@ -417,8 +709,13 @@
 
   // ---- Export ------------------------------------------------------------
 
-  const toPng = () => new Promise((resolve, reject) =>
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Could not make the image.'))), 'image/png'));
+  const toImage = (type) => new Promise((resolve, reject) =>
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Could not make the image.'))), type, 0.92));
+
+  function resize(scale = 1) {
+    canvas.width = width() * scale;
+    canvas.height = 960 * scale;
+  }
 
   function saveFile(blob, extension) {
     const link = document.createElement('a');
@@ -428,45 +725,48 @@
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
   }
 
-  // The sound of your own video, sent to both the speakers and the recording.
-  // A video can only be connected once, so keep the connection.
+  // The sound of your video or music, sent to both the speakers and the recording.
+  // Each one can only be connected once, so keep the connection.
   let audio = null;
   const connected = new WeakMap();
-  async function soundTrack(video) {
+  async function soundTrack(media) {
     audio ||= new AudioContext();
     await audio.resume();
-    if (!connected.has(video)) {
-      const source = audio.createMediaElementSource(video);
+    if (!connected.has(media)) {
+      const source = audio.createMediaElementSource(media);
       const output = audio.createMediaStreamDestination();
       source.connect(audio.destination);
       source.connect(output);
-      connected.set(video, output.stream.getAudioTracks()[0]);
+      connected.set(media, output.stream.getAudioTracks()[0]);
     }
-    return connected.get(video).clone();
+    return connected.get(media).clone();
   }
 
   async function recordVideo() {
     const own = choice() === 'upload' ? uploads.video : null;
-    const withSound = Boolean(own && settings.sound);
+    const heard = music() || own;
+    const withSound = Boolean(heard && settings.sound);
     const type = (withSound
-      ? ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.640028,opus', 'video/mp4',
+      ? ['video/mp4;codecs=avc1.640033,mp4a.40.2', 'video/mp4;codecs=avc1.640033,opus', 'video/mp4',
         'video/webm;codecs=vp9,opus', 'video/webm']
-      : ['video/mp4;codecs=avc1.640028', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'])
+      : ['video/mp4;codecs=avc1.640033', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'])
       .find((candidate) => MediaRecorder.isTypeSupported(candidate));
     if (!type) throw new Error('This browser cannot save video.');
-    const seconds = own && Number.isFinite(own.duration) ? Math.min(own.duration, MAX_SECONDS) : LOOP_SECONDS;
+    const seconds = own && Number.isFinite(own.duration) ? Math.min(own.duration, MAX_SECONDS)
+      : withSound ? MUSIC_SECONDS : LOOP_SECONDS;
 
     const stream = canvas.captureStream(30);
     recording = true;
     try {
-      if (own) {
-        if (withSound) stream.addTrack(await soundTrack(own));
-        // Start from the first frame, and stop at the end instead of looping.
-        own.pause();
-        own.loop = false;
+      if (withSound) stream.addTrack(await soundTrack(heard));
+      // Start from the first frame, and stop at the end instead of looping.
+      if (own) own.loop = false;
+      const playing = [...new Set([own, withSound && heard])].filter(Boolean);
+      for (const media of playing) {
+        media.pause();
         await new Promise((done) => {
-          own.addEventListener('seeked', done, { once: true });
-          own.currentTime = 0;
+          media.addEventListener('seeked', done, { once: true });
+          media.currentTime = 0;
         });
       }
       const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 10_000_000, audioBitsPerSecond: 192_000 });
@@ -477,9 +777,9 @@
         recorder.onerror = () => reject(new Error('Recording failed. Try again.'));
       });
       recorder.start();
-      if (own) {
-        own.muted = !withSound;
-        await own.play();
+      for (const media of playing) {
+        media.muted = !(withSound && media === heard);
+        await media.play();
       }
       for (let left = Math.ceil(seconds); left > 0; left--) {
         status(`Recording… ${left}s`);
@@ -497,19 +797,17 @@
   }
 
   async function withSize(work) {
-    const controls = [...document.querySelectorAll('button, select, input')].filter((node) => !node.disabled);
+    const controls = [...document.querySelectorAll('button, select, input')].filter((node) => !node.disabled && node.id !== 'close');
     controls.forEach((node) => { node.disabled = true; });
-    const scale = settings.quality === '0.5' ? 0.5 : 1;
+    const scale = SIZES[settings.quality] ? Number(settings.quality) : 1;
     try {
-      canvas.width = 1440 * scale;
-      canvas.height = 960 * scale;
-      draw(performance.now() / 1000);
+      resize(scale);
+      draw(animation);
       await work();
     } catch (error) {
       status(error.message);
     } finally {
-      canvas.width = 1440;
-      canvas.height = 960;
+      resize();
       controls.forEach((node) => { node.disabled = false; });
       play();
     }
@@ -517,18 +815,22 @@
 
   $('download').addEventListener('click', () => withSize(async () => {
     if (settings.mode === 'video') await recordVideo();
-    else saveFile(await toPng(), 'png');
+    else {
+      const format = FORMATS[settings.format] ? settings.format : 'png';
+      saveFile(await toImage(FORMATS[format]), format);
+    }
     status('Saved to your downloads.');
   }));
   $('copy').addEventListener('click', () => withSize(async () => {
     // Finish the image first: passing an unfinished one can stall the clipboard.
-    const png = await toPng();
+    const png = await toImage('image/png');
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
     status('Copied. Paste it anywhere.');
   }));
 
   // ---- Window ------------------------------------------------------------
 
+  $('close').addEventListener('click', () => send({ type: 'close' }));
   $('refresh').addEventListener('click', () => send({ type: 'refresh', period }));
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') send({ type: 'close' });
@@ -541,7 +843,9 @@
     if (event.target === document.body || event.target === document.documentElement) send({ type: 'close' });
   });
 
+  resize();
+  arrange();
   document.querySelector('.window').hidden = false;
   update();
-  $('customize-toggle').focus();
+  $('close').focus();
 })();

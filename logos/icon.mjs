@@ -36,6 +36,7 @@ async function shot(html, width, height, path) {
 }
 writeFileSync(join(here, 'logo.svg'), logo(false));
 await shot(logo(false), 512, 512, join(here, 'logo.png'));
+await shot(logo(false), 512, 512, join(here, '../extension/icons/logo.png'));
 for (const size of [16, 48, 128]) await shot(logo(size === 16), size, size, join(here, `../extension/icons/${size}.png`));
 const at = (px) => `<div style="width:${px}px;height:${px}px">${logo(px === 16)}</div>`;
 await shot(`<div style="display:flex;height:440px"><div style="background:#17181d;flex:1;display:grid;place-items:center">${at(360)}</div>${['#292a30', '#f1f3f4'].map((c) => `<div style="background:${c};width:170px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px">${at(128)}${at(48)}${at(16)}</div>`).join('')}</div>`, 780, 440, join(here, '../tests/output/logo-sheet.png'));

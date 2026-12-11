@@ -61,8 +61,14 @@ if (!editor) throw new Error('The card did not open');
 const press = (group, label) => editor.locator(`${group} button`, { hasText: label }).click();
 const photo = async (name) => {
   await studio.mouse.move(5, 5);
-  await studio.waitForTimeout(200);
-  await studio.screenshot({ path: join(out, `${name}.png`), clip: { x: 360, y: 56, width: 720, height: 690 } });
+  await studio.waitForTimeout(400);
+  // Everything that shows: the window, its frames, the X and the customize panel.
+  const clip = await editor.evaluate(() => {
+    const boxes = [...document.querySelectorAll('.window, #close, #customize')].filter((n) => n.checkVisibility()).map((n) => n.getBoundingClientRect());
+    const [x, y] = [Math.min(...boxes.map((b) => b.left)) - 18, Math.max(0, Math.min(...boxes.map((b) => b.top)) - 18)];
+    return { x, y, width: Math.max(...boxes.map((b) => b.right)) + 18 - x, height: Math.min(innerHeight, Math.max(...boxes.map((b) => b.bottom)) + 18) - y };
+  });
+  await studio.screenshot({ path: join(out, `${name}.png`), clip });
 };
 await press('#periods', 'Monthly');
 await photo('subs');
@@ -75,6 +81,13 @@ await photo('crown');
 await editor.locator('.thumb').first().click();
 await editor.locator('#customize-toggle').click();
 await photo('customize');
+for (const look of ['editor', 'clean', 'glass']) {
+  if (!await editor.locator('#customize').isVisible()) await editor.locator('#customize-toggle').click();
+  await editor.locator(`#looks button[value=${look}]`).click();
+  if (look === 'editor') await editor.locator('.scroll').evaluate((n) => n.scrollTo(0, 0));
+  else await editor.locator('#customize-close').click();
+  await photo(look);
+}
 const saved = studio.waitForEvent('download');
 await editor.locator('#download').click();
 await (await saved).saveAs(join(here, '../docs/card.png'));
@@ -97,13 +110,17 @@ async function make(name, width, height, html) {
 const shots = [
   ['1-stats', 'subs', 'Flex your YouTube stats', 'Daily, 48h, 28 days, monthly or lifetime, straight from YouTube Studio.'],
   ['2-views', 'views', 'Pick your big number', 'Subs, views or revenue, over built-in art.'],
-  ['3-customize', 'customize', 'Make it yours', 'Choose what shows, the color and how dark the background is.'],
-  ['4-backgrounds', 'crown', 'Five backgrounds, or your own', 'Upload an image or video. Download a PNG or MP4, or copy it.']
+  ['3-customize', 'customize', 'Make it yours', 'Pick the shape, colors, style and what shows on the card.'],
+  ['4-backgrounds', 'crown', 'Five backgrounds, or your own', 'Upload an image, or a video with sound. Download it or copy it.']
 ];
 for (const [name, shot, title, text] of shots) {
   await make(`${name}.png`, 1280, 800, `<div style="display:flex;height:800px;align-items:center;padding:0 40px;gap:44px">
     <div style="flex:1"><h1 style="font-size:52px">${title}</h1><p style="font-size:22px;margin-top:20px">${text}</p><p style="font-size:15px;margin-top:28px;color:#777b87">Example numbers. Open source on GitHub.</p></div>
-    <div style="flex:none;width:760px;height:732px;border-radius:16px;background:#050507 url(${data(`tests/output/store/${shot}.png`)}) 20px 20px no-repeat;border:1px solid #26262e"></div></div>`);
+    <div style="flex:none;width:760px;height:732px;border-radius:16px;background:#050507 url(${data(`tests/output/store/${shot}.png`)}) center / calc(100% - 40px) auto no-repeat;border:1px solid #26262e"></div></div>`);
 }
+await make('5-looks.png', 1280, 800, `<h1 style="font-size:46px;text-align:center;margin:30px 0 20px">Four looks. Switch any time.</h1>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:0 60px">${['crown', 'editor', 'clean', 'glass'].map((shot) =>
+    `<div style="height:320px;border-radius:14px;border:1px solid #26262e;background:#050507 url(${data(`tests/output/store/${shot}.png`)}) center / auto 296px no-repeat"></div>`).join('')}</div>
+  <p style="text-align:center;font-size:14px;margin-top:12px;color:#777b87">Example numbers.</p>`);
 await make('promo-440x280.png', 440, 280, `<img src="${data('docs/card.png')}" style="position:absolute;width:440px;height:293px;object-fit:cover"><span style="position:absolute;right:14px;bottom:10px;font-size:11px;color:#cfd2da">Example numbers</span>`);
 await browser.close();

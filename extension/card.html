@@ -7,51 +7,105 @@
   <link rel="stylesheet" href="card.css">
 </head>
 <body>
-  <main class="window" role="dialog" aria-label="Creator PnL" hidden>
-    <canvas id="card" width="1440" height="960" role="img" aria-label="Preview of your card"></canvas>
+  <main class="window" role="dialog" aria-label="Creator PnL" hidden></main>
 
-    <div class="bar">
-      <div id="periods" class="seg" role="group" aria-label="Time range"></div>
-      <span class="gap"></span>
-      <div id="hero" class="seg" role="group" aria-label="Big number"></div>
+  <!-- Every control, once. card.js puts them in place for the chosen look. -->
+  <div id="parts" hidden>
+    <div id="stage"><canvas id="card" width="1440" height="960" role="img" aria-label="Preview of your card"></canvas><p id="status" role="status"></p></div>
+    <div id="brand"><img src="icons/logo.png" alt="">Creator PnL</div>
+    <button id="close" type="button" title="Close" aria-label="Close"><svg><use href="#i-close"/></svg></button>
+
+    <div id="periods" class="seg" role="group" aria-label="Time range"></div>
+    <div id="hero" class="seg" role="group" aria-label="Big number"></div>
+    <div id="kinds" class="seg" role="group" aria-label="Content type"></div>
+    <select id="hero-pick" aria-label="Big number"></select>
+    <select id="kinds-pick" aria-label="Content type"></select>
+
+    <div id="modes" class="seg" role="group" aria-label="Background type">
+      <button id="tab-image" type="button" title="Image"><svg><use href="#i-image"/></svg><span>Image</span></button>
+      <button id="tab-video" type="button" title="Video"><svg><use href="#i-video"/></svg><span>Video</span></button>
     </div>
+    <button id="music" type="button" hidden><svg><use href="#i-music"/></svg><span>Add music</span></button>
+    <button id="refresh" type="button" title="Reload YouTube and read the numbers again"><svg><use href="#i-refresh"/></svg><span>Refresh</span></button>
 
-    <div class="bar">
-      <div class="seg" role="group" aria-label="Background type">
-        <button id="tab-image" type="button">Image</button>
-        <button id="tab-video" type="button">Video</button>
-      </div>
-      <button id="sound" type="button" title="Sound in the preview and in the downloaded video" hidden>Sound on</button>
-      <p id="status" role="status"></p>
-      <div id="kinds" class="seg" role="group" aria-label="Content type"></div>
-      <button id="refresh" type="button" title="Reload YouTube and read the numbers again">Refresh</button>
+    <div id="player" hidden>
+      <button id="pause" type="button"><svg><use href="#i-pause"/></svg><span>Pause</span></button>
+      <span id="time">0:00</span>
+      <input id="seek" type="range" min="0" max="1" step="0.05" value="0" aria-label="Position in the video">
+      <span id="length">0:00</span>
+      <button id="sound" type="button" title="Sound in the preview and in the downloaded video"><svg><use href="#i-sound"/></svg><span>Sound on</span></button>
     </div>
+    <p id="muted" role="status" hidden>Your browser has YouTube Studio muted. Right-click this tab and choose Unmute site. Downloads still have sound.</p>
 
-    <div id="backgrounds" class="strip">
+    <div id="backgrounds">
       <div id="thumbs"></div>
-      <button id="upload" type="button" class="upload"><b aria-hidden="true">+</b><span id="upload-label">Upload image</span><small>max 100 MB</small></button>
-      <input id="file" type="file" hidden>
+      <button id="upload" type="button" title="Up to 100 MB"><svg><use href="#i-plus"/></svg><span id="upload-label">Upload image</span></button>
     </div>
 
-    <div id="customize" class="strip panel" hidden>
-      <div id="stats" class="row" role="group" aria-label="What to show"></div>
-      <div class="row">
-        <span id="colors" class="row" role="group" aria-label="Color"></span>
-        <label>Darken <input id="dim" type="range" min="0" max="90" step="5"></label>
-      </div>
-    </div>
-
-    <div class="bar">
-      <button id="customize-toggle" type="button" aria-expanded="false" aria-controls="customize">Customize</button>
-      <span class="gap"></span>
+    <button id="customize-toggle" type="button" title="Customize" aria-expanded="false" aria-controls="customize"><svg><use href="#i-customize"/></svg><span>Customize</span></button>
+    <div id="options">
       <select id="quality" aria-label="Size">
         <option value="0.5">Low</option>
-        <option value="1">High</option>
+        <option value="1">Medium</option>
+        <option value="1.5">High</option>
       </select>
-      <button id="download" type="button">Download</button>
-      <button id="copy" type="button">Copy</button>
+      <select id="format" aria-label="File type">
+        <option value="png">PNG</option>
+        <option value="jpg">JPG</option>
+        <option value="webp">WebP</option>
+      </select>
     </div>
-  </main>
+    <button id="copy" type="button"><svg><use href="#i-copy"/></svg><span>Copy</span></button>
+    <button id="download" type="button"><svg><use href="#i-download"/></svg><span>Download</span></button>
+
+    <aside id="customize" aria-label="Customize" hidden>
+      <div class="row head"><h2>Customize</h2><button id="customize-close" type="button" aria-label="Close customize"><svg><use href="#i-close"/></svg></button></div>
+      <h3>UI display</h3>
+      <div id="looks" class="seg" role="group" aria-label="UI display">
+        <button type="button" value="trader">Trader</button><button type="button" value="editor">Editor</button><button type="button" value="clean">Clean</button><button type="button" value="glass">Glass</button>
+      </div>
+      <div id="options-slot"><h3>Download</h3></div>
+      <h3>Layout</h3>
+      <div class="row"><span>Shape</span><div id="shapes" class="seg" role="group" aria-label="Card shape">
+        <button type="button" value="3:2">3:2</button><button type="button" value="16:9">16:9</button><button type="button" value="1:1">1:1</button>
+      </div></div>
+      <div class="row"><span>Text side</span><div id="sides" class="seg" role="group" aria-label="Text side">
+        <button type="button" value="left">Left</button><button type="button" value="right">Right</button>
+      </div></div>
+      <h3>Colors</h3>
+      <div id="colors" role="group" aria-label="Gain color presets"></div>
+      <div class="row"><label for="pick-color">Gains</label><button id="reset-color" type="button" aria-label="Reset gains">Reset</button><input id="pick-color" type="color"></div>
+      <div class="row"><label for="pick-loss">Losses</label><button id="reset-loss" type="button" aria-label="Reset losses">Reset</button><input id="pick-loss" type="color"></div>
+      <div class="row"><label for="pick-text">Text</label><button id="reset-text" type="button" aria-label="Reset text">Reset</button><input id="pick-text" type="color"></div>
+      <div class="row"><label for="pick-boxText">Box text</label><button id="reset-boxText" type="button" aria-label="Reset box text">Reset</button><input id="pick-boxText" type="color"></div>
+      <h3>Style</h3>
+      <div class="row"><label for="box">Colored box</label><button id="box" class="switch" type="button"></button></div>
+      <div class="row"><label for="bold">Bold text</label><button id="bold" class="switch" type="button"></button></div>
+      <div class="row"><label for="shadow">Text shadow</label><button id="shadow" class="switch" type="button"></button></div>
+      <div class="row"><label for="dim">Darken</label><input id="dim" type="range" min="0" max="90" step="5"></div>
+      <h3>Show on card</h3>
+      <div id="stats" role="group" aria-label="What to show"></div>
+      <p>Drag the card to move your own image or video.</p>
+    </aside>
+  </div>
+  <input id="file" type="file" hidden>
+  <input id="audio-file" type="file" hidden>
+
+  <svg id="icons" aria-hidden="true">
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4 3.500 3 3-2.500 5 4"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M10 9.200v5.600l4.800-2.800z" fill="currentColor"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><circle cx="7" cy="17.500" r="2.500"/><circle cx="17" cy="15.500" r="2.500"/><path d="M9.500 17.500v-11l10-2v11"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.500 12a7.500 7.500 0 1 1-2.300-5.400l2.300 2.400M19.500 4.500V9H15"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.500 6v12M15.500 6v12" stroke-width="2.600"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.500v13l10.500-6.500z" fill="currentColor"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500l4.500 4v-13l-4.500 4zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/></symbol>
+    <symbol id="i-silent" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500l4.500 4v-13l-4.500 4zM16 9.500l5 5M21 9.500l-5 5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-customize" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.500" y="8.500" width="11" height="11" rx="2"/><path d="M15.500 5.500v-1h-11v11h1"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.500 11l4.500 4.500 4.500-4.500M5 19.500h14"/></symbol>
+  </svg>
   <script src="art.js"></script>
   <script src="card.js"></script>
 </body>

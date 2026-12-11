@@ -43,6 +43,9 @@ page.on('console', (m) => m.type() === 'error' && !harmless.test(m.text()) && pr
 // because the editor locks the drawing functions.
 await context.addInitScript(() => {
   window.seen = [];
+  window.players = [];
+  const start = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function () { if (!window.players.includes(this)) window.players.push(this); return start.call(this); };
   const real = CanvasRenderingContext2D.prototype.fillText;
   CanvasRenderingContext2D.prototype.fillText = function (t, ...rest) { window.seen.push(t); return real.call(this, t, ...rest); };
 });
@@ -205,6 +208,24 @@ await frame.locator('#file').setInputFiles(join(here, 'tone.webm'));
 await frame.locator('#status', { hasText: /^$/ }).waitFor({ state: 'attached' });
 await page.waitForTimeout(800);
 await page.screenshot({ path: join(out, 'sound.png') });
+// The preview itself has to play with sound, and the player has to work.
+const preview = () => frame.evaluate(async () => {
+  const video = window.players.at(-1);
+  const [bytes, time] = [video.webkitAudioDecodedByteCount, video.currentTime];
+  await new Promise((done) => setTimeout(done, 600));
+  return { muted: video.muted, paused: video.paused, moved: video.currentTime !== time, heard: video.webkitAudioDecodedByteCount > bytes };
+});
+assert.deepEqual(await preview(), { muted: false, paused: false, moved: true, heard: true });
+assert.equal(await frame.locator('#length').textContent(), '0:03');
+await frame.locator('#pause').click();
+assert.equal((await preview()).moved, false, 'pause did not pause');
+await frame.locator('#seek').fill('2');
+await page.waitForTimeout(300);
+assert.equal(await frame.locator('#time').textContent(), '0:02');
+await frame.locator('#pause').click();
+assert.equal((await preview()).moved, true, 'play did not play');
+assert.equal(await frame.locator('#muted').isVisible(), false);
+console.log('ok preview plays with sound, pauses and seeks');
 const listener = await context.newPage();
 for (const [label, loud] of [['Sound on', true], ['Sound off', false], ['Sound on', true]]) {
   if (await frame.locator('#sound').textContent() !== label) await frame.locator('#sound').click();
@@ -227,16 +248,134 @@ for (const [label, loud] of [['Sound on', true], ['Sound off', false], ['Sound o
   else assert.equal(heard, null, 'sound off still saved sound');
   console.log('ok', label, JSON.stringify(heard));
 }
+// Your own music plays over a built-in background and lands in the download.
+await frame.locator('.thumb').first().click();
+assert.equal(await frame.locator('#player').isVisible(), false);
+await frame.locator('#audio-file').setInputFiles({ name: 'song.webm', mimeType: 'audio/webm', buffer: readFileSync(join(here, 'tone.webm')) });
+await frame.locator('#player').waitFor();
+assert.deepEqual(await preview(), { muted: false, paused: false, moved: true, heard: true });
+const musical = page.waitForEvent('download', { timeout: 40000 });
+await frame.locator('#download').click();
+await (await musical).saveAs(join(out, 'music.mp4'));
+const song = await listener.evaluate(async (data) => {
+  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  return (await new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes.buffer)).duration;
+}, readFileSync(join(out, 'music.mp4')).toString('base64'));
+assert.ok(song > 11, `music is too short: ${song}`);
+await frame.locator('#status', { hasText: 'Saved' }).waitFor();
+await frame.locator('#music', { hasText: 'Remove music' }).click();
+assert.equal(await frame.locator('#player').isVisible(), false);
+console.log('ok own music, preview and download');
+await frame.locator('.thumb[aria-label="Your upload"]').click();
+
+// Editing: shapes, sides, colors, styles, sizes and file types.
+await frame.locator('#tab-image').click();
+await frame.locator('#customize-toggle').click();
+const save = async (quality, format) => {
+  await frame.locator('#quality').selectOption(quality);
+  await frame.locator('#format').selectOption(format);
+  const wait = page.waitForEvent('download');
+  await frame.locator('#download').click();
+  const file = await wait;
+  const target = join(out, `edit.${format}`);
+  await file.saveAs(target);
+  const type = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }[format];
+  return listener.evaluate(async (url) => {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const c = new OffscreenCanvas(img.width, img.height);
+    const x = c.getContext('2d');
+    x.drawImage(img, 0, 0);
+    const at = (px, py) => [...x.getImageData(px * img.width, py * img.height, 1, 1).data.slice(0, 3)];
+    return { size: `${img.width}x${img.height}`, leftBox: at(0.06, 0.32), rightBox: at(0.95, 0.32) };
+  }, `data:${type};base64,${readFileSync(target).toString('base64')}`);
+};
+const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 8);
+assert.equal((await save('0.5', 'webp')).size, '720x480');
+await press(frame, '#shapes', '16:9');
+await frame.locator('#pick-color').fill('#ff00aa');
+let made = await save('1', 'jpg');
+assert.equal(made.size, '1704x960');
+assert.ok(near(made.leftBox, [255, 0, 170]), `box color is ${made.leftBox}`);
+await page.screenshot({ path: join(out, 'edit-wide.png') });
+await press(frame, '#sides', 'Right');
+made = await save('1.5', 'png');
+assert.equal(made.size, '2556x1440');
+assert.ok(near(made.rightBox, [255, 0, 170]) && !near(made.leftBox, [255, 0, 170]), 'text side did not change');
+await press(frame, '#shapes', '1:1');
+await frame.locator('#bold').click();
+await frame.locator('#shadow').click();
+await frame.locator('#box').click();
+made = await save('1', 'png');
+assert.equal(made.size, '960x960');
+assert.ok(!near(made.rightBox, [255, 0, 170]), 'the box did not turn off');
+await page.screenshot({ path: join(out, 'edit-square.png') });
+for (const id of ['bold', 'shadow', 'box', 'reset-color']) await frame.locator(`#${id}`).click();
+await press(frame, '#shapes', '3:2');
+await press(frame, '#sides', 'Left');
+await page.screenshot({ path: join(out, 'edit.png') });
+await frame.locator('#customize-close').click();
+console.log('ok shapes, sides, colors, styles, sizes and file types');
 await listener.close();
 await frame.locator('#tab-image').click();
 await frame.locator('#file').setInputFiles(join(extension, 'icons/128.png'));
 await frame.locator('.thumb[aria-label="Your upload"][aria-pressed=true]').waitFor();
 console.log('ok uploads, and bad file types refused');
 
+// Dragging moves your own image. The icon is square, so it can only move up and down.
+const spot = () => frame.evaluate(() => JSON.parse(localStorage.getItem('settings')));
+const stage = await frame.locator('#card').boundingBox();
+await page.mouse.move(stage.x + 300, stage.y + 200);
+await page.mouse.down();
+await page.mouse.move(stage.x + 340, stage.y + 260, { steps: 4 });
+await page.mouse.up();
+const moved = await spot();
+assert.ok(moved.imageY < 0.4 && moved.imageX === 0.5, `dragged to ${moved.imageX}, ${moved.imageY}`);
+console.log('ok dragging moves your image');
+
 // The key press closes the frame it was sent to, so it may never report back.
-page.keyboard.press('Escape').catch(() => {});
+// Every look has every control, fits on the screen, and is remembered.
+const CONTROLS = ['close', 'tab-image', 'tab-video', 'refresh', 'upload', 'copy', 'download', 'pause', 'seek', 'sound', 'music'];
+await frame.locator('#tab-video').click();
+await frame.locator('.thumb[aria-label="Your upload"]').click();
+for (const ui of ['editor', 'clean', 'glass', 'trader']) {
+  if (!await frame.locator('#customize').isVisible()) await frame.locator('#customize-toggle').click();
+  await frame.locator(`#looks button[value=${ui}]`).click();
+  assert.equal((await spot()).ui, ui);
+  for (const id of [...CONTROLS, 'quality', 'shapes', 'stats']) {
+    assert.ok(await frame.locator(`#${id}`).isVisible(), `${ui}: no ${id}`);
+  }
+  for (const open of ui === 'editor' ? [true] : [true, false]) {
+    if (!open) await frame.locator('#customize-close').click();
+    const off = await frame.evaluate((ids) => ids.filter((id) => {
+      const node = document.getElementById(id);
+      if (node.closest('.scroll')) return false;
+      const box = node.getBoundingClientRect();
+      return box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight;
+    }), CONTROLS);
+    assert.deepEqual(off, [], `${ui}: off the screen`);
+  }
+  if (ui === 'clean') {
+    await frame.locator('#hero-pick').selectOption('Views');
+    await frame.locator('#kinds-pick').selectOption('Shorts');
+    assert.equal((await spot()).hero, 'views');
+    assert.equal(await frame.locator('#kinds button[aria-pressed=true]').textContent(), 'Shorts');
+    await frame.locator('#kinds-pick').selectOption('All videos');
+  } else {
+    await press(frame, '#hero', 'Revenue');
+    assert.equal((await spot()).hero, 'revenue');
+  }
+  await page.screenshot({ path: join(out, `look-${ui}.png`) });
+}
+console.log('ok four looks');
+
+// The X closes the card.
+await frame.locator('#customize-toggle').click();
+await frame.locator('#looks button[value=glass]').click();
+frame.locator('#close').click().catch(() => {});
 await page.waitForTimeout(1000);
-assert.equal(page.frames().length, 1, 'Escape should close the card');
+assert.equal(page.frames().length, 1, 'the X should close the card');
 
 // 6. Classic layout, and OG Studio's own copy on top of the new layout.
 for (const [channel, path, anchor, subs28] of [
@@ -252,6 +391,7 @@ for (const [channel, path, anchor, subs28] of [
   await page.screenshot({ path: join(out, `${channel}-menu.png`) });
   await page.mouse.click(x, y + 16 + 8 + 8 + 20);
   frame = await card();
+  assert.equal(await frame.evaluate(() => document.body.dataset.ui), 'glass', 'the look was not remembered');
   for (const [label, want] of [['Daily', '+2,323'], ['48h', '+1,461,268'], ['28 days', subs28.split(' ')[0]], ['Monthly', '+7.9M'], ['Lifetime', '+36,001']]) {
     await press(frame, '#periods', label);
     const seen = await words(frame);

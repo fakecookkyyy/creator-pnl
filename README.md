@@ -15,7 +15,10 @@ Adds a **Flex** button to your YouTube Studio Overview page. Click it, pick a pe
 - **Pick the big number:** subs, views or revenue
 - **Pick what shows:** subscribers, views, revenue, channel name, profile picture
 - **Backgrounds:** five 3D renders made for this project (source in `art/`), your own image (PNG, JPG, WebP, GIF), or your own video (MP4, WebM)
-- **Export:** PNG, MP4 or copy to clipboard. Videos are up to 15 seconds and keep the sound of the video you upload, with a button to turn it off. If your browser cannot record MP4, you get WebM.
+- **Four looks:** Trader, Editor, Clean and Glass. Switch under Customize, then UI display.
+- **Customize:** 3:2, 16:9 or 1:1, text on the left or right, your own colors for gains, losses and text, bold, text shadow, box on or off. Drag the card to move your own image or video.
+- **Sound:** your video plays with its sound in the preview, with pause and seek. Or add your own music file.
+- **Export:** PNG, JPG, WebP or MP4 in three sizes, or copy to clipboard. Videos are up to 60 seconds and keep the sound, with a button to turn it off. If your browser cannot record MP4, you get WebM.
 
 ## Install from source
 

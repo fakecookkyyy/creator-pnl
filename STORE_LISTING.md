@@ -32,7 +32,10 @@
 > • Make subs, views or revenue the big number
 > • Show or hide subscribers, views, revenue, channel name and profile picture
 > • Use built-in art, your own image, or your own video
-> • Download a PNG or MP4 (your video keeps its sound), or copy it to your clipboard
+> • Play your video with its sound right in the preview, or add your own music
+> • Pick from four looks for the editor
+> • Change the shape (3:2, 16:9, 1:1), text side, colors and style
+> • Download a PNG, JPG, WebP or MP4 (your video keeps its sound), or copy it to your clipboard
 >
 > Open source: read every line of the code at https://github.com/fakecookkyyy/creator-pnl
 >
