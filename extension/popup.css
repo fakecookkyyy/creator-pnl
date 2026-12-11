@@ -1,3 +1,5 @@
 body { width: 240px; margin: 0; padding: 16px; background: #161616; color: #f1f1f1; font: 14px/20px system-ui, sans-serif; }
 p { margin: 0 0 14px; }
 a { display: block; padding: 8px; border-radius: 8px; background: #f03; color: #fff; text-align: center; text-decoration: none; font-weight: 600; }
+a.source { margin-top: 8px; padding: 4px; background: none; color: #aaa; font-size: 13px; font-weight: 400; }
+a.source:hover { color: #fff; text-decoration: underline; }

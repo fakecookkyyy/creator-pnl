@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs>
+  <clipPath id="tile"><rect width="128" height="128" rx="28"/></clipPath>
+  <clipPath id="t"><path d="M76 14 28 70h26l34-18h-19z"/></clipPath><clipPath id="l"><path d="M100 54 52 114l9-38z"/></clipPath>
+  <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="0" y1="14" x2="0" y2="114"><stop offset="0" stop-color="#ff4a66"/><stop offset="1" stop-color="#ff8a9b"/></linearGradient>
+  <linearGradient id="glass" gradientUnits="userSpaceOnUse" x1="40" y1="14" x2="80" y2="114"><stop offset="0" stop-color="#ffd3da"/><stop offset=".5" stop-color="#fff1f3"/><stop offset="1" stop-color="#ffc4ce"/></linearGradient>
+  <radialGradient id="shine" gradientUnits="userSpaceOnUse" cx="84" cy="50" r="34"><stop offset="0" stop-color="#ff6f86" stop-opacity=".6"/><stop offset="1" stop-color="#ff6f86" stop-opacity="0"/></radialGradient>
+  <linearGradient id="beam" gradientUnits="userSpaceOnUse" x1="0" y1="20" x2="34" y2="49"><stop offset="0" stop-color="#ff2346"/><stop offset="1" stop-color="#ff2346" stop-opacity="0"/></linearGradient>
+  <linearGradient id="beam2" gradientUnits="userSpaceOnUse" x1="128" y1="108" x2="94" y2="79"><stop offset="0" stop-color="#ff2346"/><stop offset="1" stop-color="#ff2346" stop-opacity="0"/></linearGradient>
+  <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="112" cy="52" r="46"><stop offset="0" stop-color="#ff2346" stop-opacity=".6"/><stop offset="1" stop-color="#ff2346" stop-opacity="0"/></radialGradient>
+  </defs><g clip-path="url(#tile)"><rect width="128" height="128" fill="#060103"/>
+  <rect width="128" height="128" fill="url(#glow)"/>
+  <path d="M0 22 19 0h26L0 53z" fill="url(#beam)"/><path d="M0 64 55 0h12L0 78z" fill="#ff2346" opacity=".22"/>
+  <path d="M128 106 109 128H83l45-53z" fill="url(#beam2)"/><path d="M128 64 73 128H61l67-78z" fill="#ff2346" opacity=".22"/>
+  <g transform="translate(64 64) scale(1.06) translate(-64 -64)"><path d="M76 14 28 70h26l34-18h-19z" fill="url(#edge)"/><g clip-path="url(#t)"><path d="M76 14 28 70h26l34-18h-19z" fill="url(#glass)" transform="translate(0 3)"/><path d="M76 14 28 70h26l34-18h-19z" fill="url(#shine)" transform="translate(0 3)"/></g><path d="M100 54 52 114l9-38z" fill="url(#edge)"/><g clip-path="url(#l)"><path d="M100 54 52 114l9-38z" fill="url(#glass)" transform="translate(0 3)"/><path d="M100 54 52 114l9-38z" fill="url(#shine)" transform="translate(0 3)"/></g></g></g></svg>

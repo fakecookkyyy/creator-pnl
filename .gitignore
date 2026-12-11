@@ -2,3 +2,4 @@ node_modules/
 tests/output/
 .DS_Store
 *.zip
+upload/

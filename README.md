@@ -1,6 +1,6 @@
 # Creator PnL
 
-Stats cards for YouTube Studio, inspired by trading PnL cards.
+Stats cards for YouTube Studio, inspired by trading PnL cards. Free and open source (MIT).
 
 Adds a **Flex** button to your YouTube Studio Overview page. Click it, pick a period, and get a shareable card with your stats over your own image or video.
 
