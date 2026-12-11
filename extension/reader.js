@@ -8,7 +8,8 @@
 // It reads two hidden copies of Studio: one on Overview, one on the report.
 'use strict';
 
-const createReader = ({ document, location }) => {
+// `step` is called each time one more thing has been read, for the loading bar.
+const createReader = ({ document, location }, step = () => {}) => {
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
     'August', 'September', 'October', 'November', 'December'];
   const VALUE = /^[+\-−]?\s?[^\d\s.,+\-−]{0,4}\s?\d[\d.,]*\s?[KMB]?$/;
@@ -269,15 +270,23 @@ const createReader = ({ document, location }) => {
   // Reads every period in the report. One that does not load is left out.
   async function readReports(days28) {
     const reports = { '28d': days28 };
+    step();
     const days = lastDays();
-    if (days) {
+    if (!days) {
+      step();
+      step();
+    } else {
       const [last, previous] = days;
       reports.daily = await optional(() => nextReport(() => pickDates(last, last), () => reportDates().includes(last)));
       if (reports.daily) reports.daily.date = last;
+      step();
       reports['48h'] = await optional(() => nextReport(() => pickDates(previous, last)));
+      step();
     }
     reports.month = await optional(() => nextReport(() => openDates('current_month')));
+    step();
     reports.lifetime = await optional(() => nextReport(() => openDates('lifetime')));
+    step();
     return reports;
   }
 
@@ -352,12 +361,14 @@ const createReader = ({ document, location }) => {
     }
     const days28 = await settledValues(changed);
     const { totalSubs, views48 } = liveValues();
+    step();
 
     const month = await optional(async () => {
       changed = changedFrom(periodValues());
       await pick('month');
       return settledValues((stableFor) => isThisMonth(MONTHS[new Date().getMonth()]) && changed(stableFor));
     });
+    step();
 
     const lifetime = await optional(async () => {
       const before = periodMark();
@@ -368,6 +379,7 @@ const createReader = ({ document, location }) => {
         (periodMark() !== before || stableFor > 8000) && changed(stableFor)));
       return { ...values, subs: totalSubs };
     });
+    step();
     await optional(() => waitFor(() => channel().avatar, 5000, 'No picture.'));
     return { days28, month, lifetime, totalSubs, views48, channel: channel() };
   }

@@ -13,6 +13,9 @@
   let last = null;
   let reading = null;
   let failures = 0;
+  // Two pages to open, five periods in the report and three on Overview.
+  const STEPS = 10;
+  let showProgress = () => {};
   let nextTry = Date.now() + 1000; // Let your own page load first.
 
   const el = (tag, className, text) => {
@@ -126,7 +129,7 @@
 
   // The numbers come from two hidden, freshly loaded copies of Studio. The page you
   // are on stays where it is, and edits made to it never reach them.
-  async function readHidden() {
+  async function readHidden(step) {
     const { host, root } = shadowHost(`
       :host { position: fixed; inset: 0; z-index: -1; opacity: 0; pointer-events: none; }
       iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
@@ -146,7 +149,8 @@
         if (page.URL !== 'about:blank' && page.body) break;
         await new Promise((done) => setTimeout(done, 50));
       }
-      return createReader(frame.contentWindow);
+      step();
+      return createReader(frame.contentWindow, step);
     };
     try {
       document.body.append(host);
@@ -164,7 +168,11 @@
   function read() {
     const id = FlexReader.channelId();
     if (reading?.id === id) return reading.work;
-    const work = readHidden().then((found) => {
+    const mine = { id, done: 0 };
+    const work = readHidden(() => {
+      mine.done += 1;
+      if (reading === mine) showProgress(mine.done);
+    }).then((found) => {
       failures = 0;
       last = { id, read: found };
       return found;
@@ -172,8 +180,9 @@
       failures += 1;
       nextTry = Date.now() + 2 * MINUTE;
       throw error;
-    }).finally(() => { if (reading?.work === work) reading = null; });
-    reading = { id, work };
+    }).finally(() => { if (reading === mine) reading = null; });
+    mine.work = work;
+    reading = mine;
     return work;
   }
 
@@ -194,6 +203,7 @@
     overlay?.host.remove();
     overlay = null;
     stats = null;
+    showProgress = () => {};
   }
 
   function openOverlay() {
@@ -203,21 +213,25 @@
       .back { position: absolute; inset: 0; display: grid; place-items: center;
         background: rgba(8,8,10,.86); backdrop-filter: blur(6px);
         color: #fff; font: 500 14px/22px Roboto, Arial, sans-serif; }
-      .box { max-width: 360px; padding: 20px 24px; text-align: center; border-radius: 8px;
-        background: #101114; border: 1px solid #2a2c33; }
-      button { margin-top: 14px; padding: 6px 16px; border: 0; border-radius: 6px; cursor: pointer;
-        font: 500 14px/20px Roboto, Arial, sans-serif; background: #f1f1f1; color: #0f0f0f; }
+      .box { max-width: 300px; text-align: center; }
+      .bolt { position: relative; width: 92px; height: 128px; margin: 0 auto 16px; background: #2a2b32;
+        clip-path: polygon(66.7% 0, 0 56%, 36.1% 56%, 83.3% 38%, 56.9% 38%, 66.7% 0, 100% 40%, 33.3% 100%, 45.8% 62%, 100% 40%); }
+      .fill { position: absolute; inset: auto 0 0; height: 0; background: #fff; transition: height .25s ease-out; }
+      .text { font-size: 20px; font-variant-numeric: tabular-nums; }
+      .failed .bolt { display: none; }
+      .failed .text { font-size: 14px; }
+      button { margin-top: 8px; padding: 4px 12px; border: 0; border-radius: 6px; cursor: pointer;
+        font: 500 13px/20px Roboto, Arial, sans-serif; background: none; color: #9699a3; }
+      button:hover { color: #fff; }
+      button:focus-visible { outline: 2px solid #8ab4ff; }
       iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0;
         background: transparent; color-scheme: dark; }
     `);
     const back = el('div', 'back');
-    const box = el('div', 'box', 'Getting your numbers from YouTube…');
-    box.setAttribute('role', 'status');
-    back.append(box);
     overlay.root.append(back);
     overlay.host.addEventListener('contextmenu', (event) => event.preventDefault());
     document.body.append(overlay.host);
-    return { back, box };
+    return { back };
   }
 
   function openCard(back, read, period) {
@@ -230,16 +244,34 @@
   }
 
   async function run(period) {
-    const { back, box } = openOverlay();
+    const { back } = openOverlay();
     const mine = overlay;
-    const text = el('div', '', box.textContent);
+    const box = el('div', 'box');
+    const bolt = el('div', 'bolt');
+    const fill = el('div', 'fill');
+    const text = el('div', 'text');
     const cancel = el('button', '', 'Cancel');
+    bolt.setAttribute('role', 'progressbar');
+    bolt.setAttribute('aria-label', 'Reading your stats');
     cancel.addEventListener('click', closeOverlay);
-    box.replaceChildren(text, cancel);
+    bolt.append(fill);
+    box.append(bolt, text, cancel);
+    back.append(box);
+    // The logo fills up only when one more thing has really been read.
+    showProgress = (done) => {
+      const percent = Math.min(100, Math.round(100 * done / STEPS));
+      text.textContent = `${percent}%`;
+      fill.style.height = `${percent}%`;
+      bolt.setAttribute('aria-valuenow', percent);
+    };
     try {
-      const found = await read();
+      const work = read();
+      showProgress(reading.done);
+      const found = await work;
       if (overlay === mine) openCard(back, found, period);
     } catch (error) {
+      box.classList.add('failed');
+      text.setAttribute('role', 'alert');
       text.textContent = error.message;
       cancel.textContent = 'Close';
     }
